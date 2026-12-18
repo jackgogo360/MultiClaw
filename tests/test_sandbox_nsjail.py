@@ -184,11 +184,12 @@ def test_nsjail_launch_spec_preserves_exact_canonical_exec_argv(tmp_path: Path) 
 
     workspace = _workspace_tree(tmp_path)
     environment = _environment(tmp_path)
+    canonical_python = Path("/usr/bin/python3").resolve()
     request = SandboxExecRequest(
         tool_name="python",
         profile_name="code_exec_python",
         mode="exec_argv",
-        argv=("/usr/bin/python3", "-c", "print('ok')"),
+        argv=(str(canonical_python), "-c", "print('ok')"),
         workspace_root=workspace,
         cwd=workspace,
         timeout_seconds=5.0,
@@ -200,7 +201,7 @@ def test_nsjail_launch_spec_preserves_exact_canonical_exec_argv(tmp_path: Path) 
             name="code_exec_python",
             network_mode="disabled",
             allow_subprocesses=False,
-            entrypoints=(Path("/usr/bin/python3"),),
+            entrypoints=(canonical_python,),
         ),
         environment,
     )
@@ -306,7 +307,7 @@ def test_nsjail_mount_type_semantics_use_real_filesystem_types(tmp_path: Path) -
     ("profile_name", "workspace_mode", "network_mode", "allow_subprocesses", "entrypoint"),
     [
         ("shell_workspace", "rw", "disabled", True, Path("/bin/sh")),
-        ("code_exec_python", "rw", "disabled", False, Path("/usr/bin/python3")),
+        ("code_exec_python", "rw", "disabled", False, Path("/usr/bin/python3").resolve()),
         ("mcp_stdio_local", "ro", "disabled", False, Path("/usr/bin/env")),
     ],
 )

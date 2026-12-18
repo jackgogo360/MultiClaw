@@ -590,6 +590,21 @@ async def lifespan(app: FastAPI):
         app.state.sandbox_readiness = readiness
         app.state.workspace_root = runtime_factory.workspace_resolver.root
         app.state.sandbox_startup_events = startup_events
+        if not getattr(readiness, "ready", True):
+            unavailable_profiles = [
+                name for name, ok in getattr(readiness, "profiles", {}).items() if not ok
+            ]
+            raw_reason = str(getattr(getattr(readiness, "probe", None), "reason", "") or "unavailable")
+            safe_reason = _sanitize_public_reason(
+                raw_reason,
+                workspace_root=runtime_factory.workspace_resolver.root,
+            ) or "unavailable"
+            logger.warning(
+                "Sandbox backend %r not ready (%s); unavailable profiles=%s",
+                getattr(readiness, "backend_name", "unknown"),
+                safe_reason,
+                unavailable_profiles,
+            )
         app.state.auth_forced_code = None
         deletion_service = DeletionService(
             database=runtime_factory.database,

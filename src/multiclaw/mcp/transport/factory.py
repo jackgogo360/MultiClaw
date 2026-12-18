@@ -168,28 +168,38 @@ def _controlled_path(
     sandbox_controller: SandboxController,
     explicit_roots: tuple[Path, ...],
 ) -> str:
-    entries = _controller_default_path(sandbox_controller).split(":")
+    default_entries = [
+        entry
+        for entry in _controller_default_path(sandbox_controller).split(":")
+        if entry
+    ]
+    granted_entries: list[str] = []
     for root in explicit_roots:
         if root.is_file():
             if root.parent.name == "bin":
-                entries.append(str(root.parent))
+                granted_entries.append(str(root.parent))
             continue
         if root.name == "bin":
-            entries.append(str(root))
+            granted_entries.append(str(root))
             continue
         candidate = root / "bin"
         if candidate.is_dir():
-            entries.append(str(candidate.resolve(strict=True)))
+            granted_entries.append(str(candidate.resolve(strict=True)))
 
     ordered: list[str] = []
-    seen: set[Path] = set()
-    for entry in entries:
-        if not entry:
+    seen_literals: set[str] = set()
+    for entry in default_entries:
+        if entry in seen_literals:
             continue
+        seen_literals.add(entry)
+        ordered.append(entry)
+
+    seen_resolved: set[Path] = {Path(entry).resolve(strict=False) for entry in ordered}
+    for entry in granted_entries:
         canonical = Path(entry).resolve(strict=False)
-        if canonical in seen:
+        if canonical in seen_resolved:
             continue
-        seen.add(canonical)
+        seen_resolved.add(canonical)
         ordered.append(str(canonical))
     return ":".join(ordered)
 

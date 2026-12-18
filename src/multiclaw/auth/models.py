@@ -30,8 +30,10 @@ SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 DEFAULT_ALLOWED_ORIGINS = (
     "http://localhost",
     "http://localhost:5173",
+    "http://localhost:15800",
     "http://127.0.0.1",
     "http://127.0.0.1:5173",
+    "http://127.0.0.1:15800",
     "http://testserver",
 )
 _VERIFICATION_CODE_FAILURE_DIGEST_PREFIX = "v1"
