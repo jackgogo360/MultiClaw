@@ -239,6 +239,8 @@ async def get_usage_summary(
     total_cost = 0.0
     priced_calls = 0
     run_count = 0
+    total_cache_read = 0
+    total_cache_write = 0
     by_model: dict[str, dict[str, Any]] = {}
 
     for row in rows:
@@ -258,6 +260,8 @@ async def get_usage_summary(
         total_tokens += int(meta.get("total_tokens", 0))
         total_calls += int(meta.get("model_calls", 0))
         priced_calls += int(meta.get("priced_calls", 0))
+        total_cache_read += int(meta.get("cache_read_tokens", 0))
+        total_cache_write += int(meta.get("cache_write_tokens", 0))
         if meta.get("estimated_cost") is not None:
             total_cost += float(meta["estimated_cost"])
         raw_by_model = meta.get("by_model")
@@ -273,14 +277,24 @@ async def get_usage_summary(
                         "total_tokens": 0,
                         "model_calls": 0,
                         "estimated_cost": 0.0,
+                        "cache_read_tokens": 0,
+                        "cache_write_tokens": 0,
+                        "cache_hit_rate": 0.0,
                     },
                 )
                 bucket["input_tokens"] += int(stats.get("input_tokens", 0))
                 bucket["output_tokens"] += int(stats.get("output_tokens", 0))
                 bucket["total_tokens"] += int(stats.get("total_tokens", 0))
                 bucket["model_calls"] += int(stats.get("model_calls", 0))
+                bucket["cache_read_tokens"] += int(stats.get("cache_read_tokens", 0))
+                bucket["cache_write_tokens"] += int(stats.get("cache_write_tokens", 0))
                 if stats.get("estimated_cost") is not None:
                     bucket["estimated_cost"] += float(stats["estimated_cost"])
+                denom = bucket["input_tokens"] + bucket["cache_read_tokens"]
+                bucket["cache_hit_rate"] = round(bucket["cache_read_tokens"] / denom, 4) if denom > 0 else 0.0
+
+    total_cache_denom = total_input + total_cache_read
+    cache_hit_rate = round(total_cache_read / total_cache_denom, 4) if total_cache_denom > 0 else 0.0
 
     return {
         "date": today,
@@ -294,6 +308,9 @@ async def get_usage_summary(
             "model_calls": total_calls,
             "estimated_cost": total_cost if priced_calls else None,
             "cost_complete": priced_calls == total_calls,
+            "cache_read_tokens": total_cache_read,
+            "cache_write_tokens": total_cache_write,
+            "cache_hit_rate": cache_hit_rate,
         },
         "by_model": by_model,
     }

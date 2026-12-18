@@ -37,6 +37,8 @@ class InferenceBudget:
     input_tokens: int = 0
     output_tokens: int = 0
     total_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
     model_calls: int = 0
     estimated: bool = False
     estimated_cost: float = 0.0
@@ -61,6 +63,8 @@ class InferenceBudget:
             "input_tokens": self.input_tokens,
             "output_tokens": self.output_tokens,
             "total_tokens": self.total_tokens,
+            "cache_read_tokens": self.cache_read_tokens,
+            "cache_write_tokens": self.cache_write_tokens,
             "model_calls": self.model_calls,
             "estimated": self.estimated,
             "estimated_cost": self.estimated_cost if self.priced_calls else None,
@@ -90,7 +94,7 @@ class InferenceBudget:
         for entry in entries:
             if entry.metadata.get("run_id") != self.context.run_id:
                 continue
-            for name in ("input_tokens", "output_tokens", "total_tokens", "model_calls", "priced_calls"):
+            for name in ("input_tokens", "output_tokens", "total_tokens", "cache_read_tokens", "cache_write_tokens", "model_calls", "priced_calls"):
                 setattr(self, name, int(entry.metadata.get(name, 0)))
             self.estimated = bool(entry.metadata.get("estimated", False))
             self.estimated_cost = float(entry.metadata.get("estimated_cost") or 0)
@@ -104,22 +108,44 @@ class InferenceBudget:
             break
         self.loaded = True
 
-    async def record(self, model: str, usage: Any, input_estimate: int, output: str) -> None:
+    async def record(
+        self,
+        model: str,
+        usage: Any,
+        input_estimate: int,
+        output: str,
+        *,
+        cache_usage: Any = None,
+    ) -> None:
         async with self.usage_lock:
-            await self._record(model, usage, input_estimate, output)
+            await self._record(model, usage, input_estimate, output, cache_usage=cache_usage)
 
-    async def _record(self, model: str, usage: Any, input_estimate: int, output: str) -> None:
+    async def _record(
+        self,
+        model: str,
+        usage: Any,
+        input_estimate: int,
+        output: str,
+        *,
+        cache_usage: Any = None,
+    ) -> None:
         if hasattr(usage, "model_dump"):
             usage = usage.model_dump()
         if not isinstance(usage, dict):
             usage = {}
+        if not isinstance(cache_usage, dict):
+            cache_usage = {}
         reported = "input_tokens" in usage and "output_tokens" in usage
         input_tokens = max(0, int(usage.get("input_tokens", input_estimate)))
         output_tokens = max(0, int(usage.get("output_tokens", estimate_tokens(output))))
         call_total_tokens = max(input_tokens + output_tokens, int(usage.get("total_tokens", 0)))
+        cache_read = max(0, int(cache_usage.get("cache_read_tokens", usage.get("cache_read_tokens", 0)) or 0))
+        cache_write = max(0, int(cache_usage.get("cache_write_tokens", usage.get("cache_write_tokens", 0)) or 0))
         self.input_tokens += input_tokens
         self.output_tokens += output_tokens
         self.total_tokens += call_total_tokens
+        self.cache_read_tokens += cache_read
+        self.cache_write_tokens += cache_write
         self.model_calls += 1
         self.estimated |= not reported
         prices = self.settings.llm.token_prices.get(model)
@@ -135,6 +161,8 @@ class InferenceBudget:
         model_entry["input_tokens"] = int(model_entry.get("input_tokens", 0)) + input_tokens
         model_entry["output_tokens"] = int(model_entry.get("output_tokens", 0)) + output_tokens
         model_entry["total_tokens"] = int(model_entry.get("total_tokens", 0)) + call_total_tokens
+        model_entry["cache_read_tokens"] = int(model_entry.get("cache_read_tokens", 0)) + cache_read
+        model_entry["cache_write_tokens"] = int(model_entry.get("cache_write_tokens", 0)) + cache_write
         model_entry["model_calls"] = int(model_entry.get("model_calls", 0)) + 1
         if prices is not None:
             model_entry["estimated_cost"] = float(model_entry.get("estimated_cost", 0.0)) + call_cost
@@ -422,7 +450,13 @@ class InferenceRouter:
             response = await self._router.completion(model=model, messages=prepared, tools=tools, **self._output_limit(estimate, reservation, kwargs))
             output = response.content + getattr(response, "reasoning_content", "") + json.dumps([call.model_dump() if hasattr(call, "model_dump") else call for call in getattr(response, "tool_calls", [])])
             if budget is not None:
-                await budget.record(model, getattr(response, "usage", {}), estimate, output)
+                await budget.record(
+                    model,
+                    getattr(response, "usage", {}),
+                    estimate,
+                    output,
+                    cache_usage=getattr(response, "cache_usage", {}),
+                )
             if child_budget is not None:
                 child_budget.record(getattr(response, "usage", {}), estimate, output)
             return response
@@ -432,11 +466,13 @@ class InferenceRouter:
     async def stream_completion(self, model, messages, tools=None, **kwargs):
         prepared, estimate, budget = await self._prepare(messages, tools)
         reservation = await self._reserve(budget, estimate)
-        usage, output = {}, ""
+        usage, cache_usage, output = {}, {}, ""
         try:
             async for event in self._router.stream_completion(model=model, messages=prepared, tools=tools, **self._output_limit(estimate, reservation, kwargs)):
                 if event["type"] == "usage":
                     usage = event.get("usage", {})
+                    if isinstance(event.get("cache_usage"), dict):
+                        cache_usage = event["cache_usage"]
                 elif event["type"] in {"token", "reasoning"}:
                     output += event.get("content", "")
                 elif event["type"] == "tool_calls":
@@ -449,6 +485,6 @@ class InferenceRouter:
         finally:
             try:
                 if budget is not None:
-                    await budget.record(model, usage, estimate, output)
+                    await budget.record(model, usage, estimate, output, cache_usage=cache_usage)
             finally:
                 await self._release(budget, reservation)

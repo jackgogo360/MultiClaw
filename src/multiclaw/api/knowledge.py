@@ -1,0 +1,386 @@
+"""Authenticated endpoints for long-term memories and hybrid RAG knowledge bases."""
+
+from __future__ import annotations
+
+from fnmatch import fnmatch
+from pathlib import Path
+from typing import Any, Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel, Field
+
+from multiclaw.api.dependencies import tenant_context, tenant_uow
+from multiclaw.memory.models import MemoryEntry
+from multiclaw.storage.repositories.embeddings import compute_embeddings
+from multiclaw.storage.repositories.knowledge import (
+    KnowledgeCollectionRecord,
+    KnowledgeDocumentRecord,
+    KnowledgeSearchHit,
+    chunk_document_text,
+)
+from multiclaw.storage.uow import TenantUnitOfWork
+from multiclaw.tenancy import TenantContext, WorkspaceResolver
+from multiclaw.tools._common import PathPolicy, VCS_DIRS
+
+router = APIRouter(prefix="/api")
+
+_RESERVED_INTERNAL_MEMORY_TYPES = frozenset(
+    {"chat_message", "tool_result", "run_event", "run_journal", "run_usage", "tenant_usage", "run_queue"}
+)
+_DEFAULT_INDEX_GLOBS = ["*.md", "*.txt", "*.py", "*.ts", "*.tsx", "*.json", "*.toml"]
+_MAX_INDEX_FILES = 100
+_MAX_FILE_BYTES = 256 * 1024
+_IGNORED_INDEX_DIRS = VCS_DIRS | {"node_modules", ".venv", "venv", "__pycache__", "dist", "build"}
+
+
+class MemoryCreateRequest(BaseModel):
+    content: str = Field(..., min_length=1, max_length=16_000)
+    type: str = Field(default="fact", min_length=1, max_length=64)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class MemoryUpdateRequest(BaseModel):
+    content: str | None = Field(default=None, min_length=1, max_length=16_000)
+    type: str | None = Field(default=None, min_length=1, max_length=64)
+    metadata: dict[str, Any] | None = None
+
+
+class CollectionCreateRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=128)
+    description: str = Field(default="", max_length=1000)
+    source_type: Literal["text", "file", "workspace"] = "text"
+
+
+class DocumentUpsertRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=256)
+    content: str = Field(..., min_length=1, max_length=1_000_000)
+    source_path: str | None = Field(default=None, max_length=512)
+    chunk_max_chars: int = Field(default=1200, ge=128, le=4000)
+    chunk_overlap: int = Field(default=120, ge=0, le=1000)
+
+
+class WorkspaceIndexRequest(BaseModel):
+    globs: list[str] = Field(default_factory=lambda: list(_DEFAULT_INDEX_GLOBS), max_length=32)
+    max_files: int = Field(default=_MAX_INDEX_FILES, ge=1, le=200)
+
+
+class KnowledgeSearchRequest(BaseModel):
+    query: str = Field(..., min_length=1, max_length=512)
+    collection_id: str | None = Field(default=None, max_length=64)
+    top_k: int = Field(default=5, ge=1, le=20)
+
+
+def _memory_payload(entry: MemoryEntry) -> dict[str, Any]:
+    return {
+        "id": entry.id,
+        "content": entry.content,
+        "type": entry.type,
+        "role": entry.role,
+        "created_at": entry.created_at,
+        "metadata": dict(entry.metadata),
+    }
+
+
+def _collection_payload(record: KnowledgeCollectionRecord) -> dict[str, Any]:
+    return {
+        "id": record.collection_id,
+        "collection_id": record.collection_id,
+        "name": record.name,
+        "description": record.description,
+        "source_type": record.source_type,
+        "created_at": record.created_at,
+        "updated_at": record.updated_at,
+    }
+
+
+def _document_payload(record: KnowledgeDocumentRecord) -> dict[str, Any]:
+    return {
+        "id": record.document_id,
+        "document_id": record.document_id,
+        "collection_id": record.collection_id,
+        "title": record.title,
+        "source_path": record.source_path,
+        "content_hash": record.content_sha256,
+        "chunk_count": record.chunk_count,
+        "created_at": record.created_at,
+        "updated_at": record.updated_at,
+    }
+
+
+def _hit_payload(hit: KnowledgeSearchHit) -> dict[str, Any]:
+    return {
+        "chunk_id": hit.chunk_id,
+        "document_id": hit.document_id,
+        "collection_id": hit.collection_id,
+        "document_title": hit.document_title,
+        "source_path": hit.source_path,
+        "chunk_index": hit.chunk_index,
+        "content": hit.content,
+        "score": hit.score,
+        "bm25_score": hit.bm25_score,
+        "vector_score": hit.vector_score,
+    }
+
+
+def _resolve_workspace_root(request: Request, context: TenantContext) -> Path:
+    runtime_factory = getattr(request.app.state, "runtime_factory", None)
+    resolver = getattr(runtime_factory, "workspace_resolver", None)
+    if resolver is not None:
+        return resolver.resolve(context, create=False)
+    base_root = getattr(request.app.state, "workspace_root", None)
+    if base_root is None:
+        raise HTTPException(status_code=503, detail="Workspace resolver unavailable")
+    return WorkspaceResolver(Path(base_root)).resolve(context, create=False)
+
+
+def _validate_memory_type(entry_type: str) -> str:
+    cleaned = entry_type.strip()
+    if not cleaned or cleaned in _RESERVED_INTERNAL_MEMORY_TYPES:
+        raise HTTPException(status_code=422, detail=f"Invalid memory type: {entry_type!r}")
+    return cleaned
+
+
+@router.get("/memories")
+async def list_memories(
+    limit: int = Query(default=100, ge=1, le=500),
+    uow: TenantUnitOfWork = Depends(tenant_uow),
+):
+    entries = await uow.memory.list_long_term(limit=limit)
+    return {"memories": [_memory_payload(entry) for entry in entries]}
+
+
+@router.post("/memories", status_code=201)
+async def create_memory(
+    body: MemoryCreateRequest,
+    uow: TenantUnitOfWork = Depends(tenant_uow),
+):
+    entry_type = _validate_memory_type(body.type)
+    saved = await uow.memory.save(
+        MemoryEntry(
+            content=body.content.strip(),
+            type=entry_type,
+            session_id=None,
+            role="note",
+            metadata=body.metadata,
+        )
+    )
+    return _memory_payload(saved)
+
+
+@router.patch("/memories/{memory_id}")
+async def update_memory(
+    memory_id: str,
+    body: MemoryUpdateRequest,
+    uow: TenantUnitOfWork = Depends(tenant_uow),
+):
+    entry_type = _validate_memory_type(body.type) if body.type is not None else None
+    updated = await uow.memory.update_long_term(
+        memory_id,
+        content=None if body.content is None else body.content.strip(),
+        entry_type=entry_type,
+        metadata=body.metadata,
+    )
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Memory not found")
+    return _memory_payload(updated)
+
+
+@router.delete("/memories/{memory_id}")
+async def delete_memory(
+    memory_id: str,
+    uow: TenantUnitOfWork = Depends(tenant_uow),
+):
+    deleted = await uow.memory.delete_long_term(memory_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Memory not found")
+    return {"deleted": True, "id": memory_id}
+
+
+@router.get("/knowledge/collections")
+async def list_collections(uow: TenantUnitOfWork = Depends(tenant_uow)):
+    collections = await uow.knowledge.list_collections()
+    return {"collections": [_collection_payload(item) for item in collections]}
+
+
+@router.post("/knowledge/collections", status_code=201)
+async def create_collection(
+    body: CollectionCreateRequest,
+    uow: TenantUnitOfWork = Depends(tenant_uow),
+):
+    name = body.name.strip()
+    existing = await uow.knowledge.get_collection_by_name(name)
+    if existing is not None:
+        raise HTTPException(status_code=409, detail="Collection name already exists")
+    created = await uow.knowledge.create_collection(
+        name=name,
+        description=body.description.strip(),
+        source_type=body.source_type,
+    )
+    return _collection_payload(created)
+
+
+@router.delete("/knowledge/collections/{collection_id}")
+async def delete_collection(
+    collection_id: str,
+    uow: TenantUnitOfWork = Depends(tenant_uow),
+):
+    deleted = await uow.knowledge.delete_collection(collection_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Collection not found")
+    return {"deleted": True, "id": collection_id}
+
+
+@router.get("/knowledge/collections/{collection_id}/documents")
+async def list_collection_documents(
+    collection_id: str,
+    uow: TenantUnitOfWork = Depends(tenant_uow),
+):
+    collection = await uow.knowledge.get_collection(collection_id)
+    if collection is None:
+        raise HTTPException(status_code=404, detail="Collection not found")
+    docs = await uow.knowledge.list_documents(collection_id)
+    return {"documents": [_document_payload(item) for item in docs]}
+
+
+@router.post("/knowledge/collections/{collection_id}/documents", status_code=201)
+async def upsert_collection_document(
+    collection_id: str,
+    body: DocumentUpsertRequest,
+    request: Request,
+    context: TenantContext = Depends(tenant_context),
+    uow: TenantUnitOfWork = Depends(tenant_uow),
+):
+    collection = await uow.knowledge.get_collection(collection_id)
+    if collection is None:
+        raise HTTPException(status_code=404, detail="Collection not found")
+    chunks = chunk_document_text(
+        body.content,
+        max_chars=body.chunk_max_chars,
+        overlap=body.chunk_overlap,
+    )
+    settings = getattr(request.app.state, "settings", None)
+    secret_resolver = getattr(request.app.state, "secret_resolver", None)
+    embeddings = (
+        await compute_embeddings(
+            chunks,
+            settings=settings,
+            secret_resolver=secret_resolver,
+            context=context,
+        )
+        if settings is not None and chunks
+        else None
+    )
+    saved = await uow.knowledge.upsert_document(
+        collection_id=collection_id,
+        title=body.title.strip(),
+        content=body.content,
+        source_path=body.source_path,
+        chunks=chunks,
+        embeddings=embeddings,
+    )
+    return _document_payload(saved)
+
+
+@router.post("/knowledge/collections/{collection_id}/index-workspace")
+async def index_workspace_files(
+    collection_id: str,
+    body: WorkspaceIndexRequest,
+    request: Request,
+    context: TenantContext = Depends(tenant_context),
+    uow: TenantUnitOfWork = Depends(tenant_uow),
+):
+    collection = await uow.knowledge.get_collection(collection_id)
+    if collection is None:
+        raise HTTPException(status_code=404, detail="Collection not found")
+
+    workspace_root = _resolve_workspace_root(request, context)
+    if not workspace_root.exists():
+        return {"indexed_files": 0, "documents": []}
+
+    policy = PathPolicy(
+        workspace_root=workspace_root,
+        deny_patterns=["*/.git/*", "*/.env", "*/.env.*"],
+    )
+    globs = [pattern.strip() for pattern in body.globs if pattern.strip()] or list(_DEFAULT_INDEX_GLOBS)
+    candidates: list[tuple[Path, str]] = []
+    for path in sorted(workspace_root.rglob("*")):
+        if len(candidates) >= body.max_files:
+            break
+        if path.is_symlink() or not path.is_file():
+            continue
+        try:
+            rel = path.relative_to(workspace_root)
+        except ValueError:
+            continue
+        if any(part in _IGNORED_INDEX_DIRS or part.startswith(".env") for part in rel.parts):
+            continue
+        if policy.validate_read(path) is not None:
+            continue
+        rel_posix = rel.as_posix()
+        if not any(fnmatch(path.name, pattern) or fnmatch(rel_posix, pattern) for pattern in globs):
+            continue
+        if path.stat().st_size > _MAX_FILE_BYTES:
+            continue
+        candidates.append((path, rel_posix))
+
+    settings = getattr(request.app.state, "settings", None)
+    secret_resolver = getattr(request.app.state, "secret_resolver", None)
+    indexed: list[dict[str, Any]] = []
+    for path, rel_posix in candidates:
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        if not text.strip():
+            continue
+        chunks = chunk_document_text(text)
+        embeddings = (
+            await compute_embeddings(
+                chunks,
+                settings=settings,
+                secret_resolver=secret_resolver,
+                context=context,
+            )
+            if settings is not None and chunks
+            else None
+        )
+        saved = await uow.knowledge.upsert_document(
+            collection_id=collection_id,
+            title=rel_posix,
+            content=text,
+            source_path=rel_posix,
+            chunks=chunks,
+            embeddings=embeddings,
+        )
+        indexed.append(_document_payload(saved))
+
+    return {"indexed_files": len(indexed), "documents": indexed}
+
+
+@router.post("/knowledge/search")
+async def search_knowledge(
+    body: KnowledgeSearchRequest,
+    request: Request,
+    context: TenantContext = Depends(tenant_context),
+    uow: TenantUnitOfWork = Depends(tenant_uow),
+):
+    settings = getattr(request.app.state, "settings", None)
+    secret_resolver = getattr(request.app.state, "secret_resolver", None)
+    vectors = (
+        await compute_embeddings(
+            [body.query],
+            settings=settings,
+            secret_resolver=secret_resolver,
+            context=context,
+        )
+        if settings is not None
+        else None
+    )
+    query_embedding = vectors[0] if vectors else None
+    hits = await uow.knowledge.search(
+        body.query,
+        top_k=body.top_k,
+        collection_id=body.collection_id,
+        query_embedding=query_embedding,
+    )
+    return {"hits": [_hit_payload(hit) for hit in hits]}

@@ -137,6 +137,15 @@ class LLMResponse(BaseModel):
     reasoning_content: str = ""
     reasoning_blocks: list[dict[str, Any]] = Field(default_factory=list)
     usage: dict[str, int] = Field(default_factory=dict)
+    cache_usage: dict[str, int] = Field(default_factory=dict)
+
+
+def extract_cache_usage(raw: dict[str, Any]) -> dict[str, int]:
+    usage = _UsageEnvelope.model_validate(raw, strict=True)
+    return {
+        "cache_read_tokens": usage.cache_read_input_tokens,
+        "cache_write_tokens": usage.cache_creation_input_tokens,
+    }
 
 
 def normalize_usage(raw: dict[str, Any]) -> dict[str, int]:
@@ -309,6 +318,16 @@ class OpenAIAdapter(ProviderAdapter):
 
 
 class AnthropicAdapter(ProviderAdapter):
+    def __init__(
+        self,
+        api_key: str = "",
+        base_url: str = "",
+        *,
+        prompt_caching_enabled: bool = False,
+    ) -> None:
+        super().__init__(api_key=api_key, base_url=base_url)
+        self.prompt_caching_enabled = prompt_caching_enabled
+
     @staticmethod
     def _content_blocks(content: Any) -> list[dict[str, Any]]:
         if content is None or content == "":
@@ -374,6 +393,8 @@ class AnthropicAdapter(ProviderAdapter):
             else 4096,
         }
         if system:
+            if self.prompt_caching_enabled and isinstance(system[-1], dict):
+                system[-1]["cache_control"] = {"type": "ephemeral"}
             body["system"] = system
         if tools:
             body["tools"] = []
@@ -391,6 +412,12 @@ class AnthropicAdapter(ProviderAdapter):
                     body["tools"].append(normalized)
                 else:
                     body["tools"].append(deepcopy(tool))
+            if self.prompt_caching_enabled and body["tools"] and isinstance(body["tools"][-1], dict):
+                body["tools"][-1]["cache_control"] = {"type": "ephemeral"}
+        if self.prompt_caching_enabled and len(normalized_messages) >= 2:
+            penultimate_content = normalized_messages[-2].get("content")
+            if isinstance(penultimate_content, list) and penultimate_content and isinstance(penultimate_content[-1], dict):
+                penultimate_content[-1]["cache_control"] = {"type": "ephemeral"}
         if stream:
             body["stream"] = True
         base_url = self.base_url.rstrip("/")
@@ -432,6 +459,7 @@ class AnthropicAdapter(ProviderAdapter):
             ),
             reasoning_blocks=reasoning_blocks,
             usage=normalize_usage(raw["usage"]) if raw.get("usage") else {},
+            cache_usage=extract_cache_usage(raw["usage"]) if raw.get("usage") else {},
         )
 
     def validate_response_payload(self, raw: object) -> None:
@@ -451,7 +479,13 @@ class AnthropicAdapter(ProviderAdapter):
             )
             if usage:
                 state.usage.update(usage)
-                events.append({"type": "usage", "usage": normalize_usage(state.usage)})
+                events.append(
+                    {
+                        "type": "usage",
+                        "usage": normalize_usage(state.usage),
+                        "cache_usage": extract_cache_usage(state.usage),
+                    }
+                )
         elif event_type == "content_block_start":
             block = raw["content_block"]
             index = raw["index"]

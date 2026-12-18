@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from multiclaw.memory.models import MemoryEntry
 from multiclaw.storage.dialect import MySQLDialect, SQLiteDialect
+from multiclaw.storage.repositories.knowledge import tokenize_text
 from multiclaw.storage.schema import memory_entries
 from multiclaw.tenancy.context import TenantContext
 
@@ -22,7 +23,7 @@ def _note_cleanup_error(primary: BaseException, phase: str, error: BaseException
 
 
 def _terms(value: str) -> set[str]:
-    return set(re.findall(r"\w+", value.lower()))
+    return set(tokenize_text(value))
 
 
 def _score(content: str, terms: set[str]) -> int:
@@ -318,3 +319,69 @@ class MemoryRepository:
         if target_session_id is None:
             return memory_entries.c.session_id.is_(None)
         return memory_entries.c.session_id == target_session_id
+
+    async def list_long_term(self, limit: int = 100) -> list[MemoryEntry]:
+        filters = [
+            memory_entries.c.tenant_id == self._context.tenant_id,
+            memory_entries.c.workspace_id == self._context.workspace_id,
+            memory_entries.c.session_id.is_(None),
+            memory_entries.c.type.not_in(
+                ("tool_result", "run_event", "run_journal", "run_usage", "tenant_usage", "run_queue")
+            ),
+        ]
+        statement = (
+            select(
+                memory_entries.c.id,
+                memory_entries.c.content,
+                memory_entries.c.type,
+                memory_entries.c.session_id,
+                memory_entries.c.role,
+                memory_entries.c.turn_index,
+                memory_entries.c.created_at,
+                memory_entries.c.metadata_json,
+            )
+            .where(*filters)
+            .order_by(
+                memory_entries.c.created_at.desc(),
+                memory_entries.c.id.desc(),
+            )
+            .limit(max(1, min(limit, 500)))
+        )
+        result = await self._conn.execute(statement)
+        return [MemoryEntry.from_row(row) for row in result.mappings().all()]
+
+    async def update_long_term(
+        self,
+        entry_id: str,
+        *,
+        content: str | None = None,
+        entry_type: str | None = None,
+        metadata: dict[str, object] | None = None,
+    ) -> MemoryEntry | None:
+        existing = await self._get_row(entry_id, None, for_update=False)
+        if existing is None:
+            return None
+        updated_content = existing.content if content is None else content
+        updated_type = existing.type if entry_type is None else entry_type
+        updated_metadata = existing.metadata if metadata is None else dict(metadata)
+        await self._full_scope_update(
+            entry_id,
+            None,
+            {
+                "content": updated_content,
+                "type": updated_type,
+                "metadata_json": json.dumps(updated_metadata, sort_keys=True, separators=(",", ":")),
+            },
+        )
+        return await self._get_row(entry_id, None)
+
+    async def delete_long_term(self, entry_id: str) -> bool:
+        result = await self._conn.execute(
+            delete(memory_entries).where(
+                memory_entries.c.tenant_id == self._context.tenant_id,
+                memory_entries.c.workspace_id == self._context.workspace_id,
+                memory_entries.c.id == entry_id,
+                memory_entries.c.session_id.is_(None),
+            )
+        )
+        return (result.rowcount or 0) > 0

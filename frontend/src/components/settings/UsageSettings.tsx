@@ -108,6 +108,13 @@ export function UsageSettings() {
               ? `$${summary.totals.estimated_cost.toFixed(4)}`
               : "—"}
           </div>
+          {typeof summary.totals.cache_hit_rate === "number" &&
+            (summary.totals.cache_read_tokens ?? 0) > 0 && (
+              <div className="mt-0.5 text-[11px] text-muted-foreground">
+                Cache hit {(summary.totals.cache_hit_rate * 100).toFixed(1)}% (
+                {(summary.totals.cache_read_tokens ?? 0).toLocaleString()} read)
+              </div>
+            )}
         </div>
       </div>
 

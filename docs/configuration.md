@@ -134,6 +134,9 @@ JSON 合约：
 | `llm.request_timeout_seconds` | `MULTICLAW_LLM__REQUEST_TIMEOUT_SECONDS` | float / `60` / `0<value<=600` | 非流式请求超时 |
 | `llm.stream_timeout_seconds` | `MULTICLAW_LLM__STREAM_TIMEOUT_SECONDS` | float / `300` / `0<value<=3600` | 流式 HTTP 超时，另受 run 时间上限限制 |
 | `llm.token_prices` | `MULTICLAW_LLM__TOKEN_PRICES` | map<string,map<string,float>> / `{}` | 可选模型单价，按每百万 Token 的 input_per_million/output_per_million 估算金额 |
+| `llm.prompt_caching_enabled` | `MULTICLAW_LLM__PROMPT_CACHING_ENABLED` | bool / `true` | 为 Anthropic 适配器自动注入 `cache_control` 断点并统计缓存命中 |
+| `llm.embedding_provider` | `MULTICLAW_LLM__EMBEDDING_PROVIDER` | string / 空 | 可选向量检索 provider；空值仅使用 BM25 |
+| `llm.embedding_model` | `MULTICLAW_LLM__EMBEDDING_MODEL` | string / `text-embedding-3-small` | 向量模型名 |
 
 嵌套 provider 也可按路径覆盖，例如 `MULTICLAW_LLM__PROVIDERS__OPENAI__BASE_URL`。配置中的 provider API key 是部署级回退来源；租户 BYOK 应通过 `/api/secrets` 存储。默认 `allow_platform_fallback=false` 时两者不会静默混用。
 
@@ -164,6 +167,8 @@ JSON 合约：
 |---|---|---|---|
 | `governance.audit_enabled` | `MULTICLAW_GOVERNANCE__AUDIT_ENABLED` | bool / `true` | 安全审计；生产保持开启 |
 | `governance.sandbox.mode` | `MULTICLAW_GOVERNANCE__SANDBOX__MODE` | `auto` 或 `host_unsafe_dev_only` / `auto` | 高风险；unsafe 模式要求 `app.debug=true` |
+| `governance.sandbox.network_mode` | `MULTICLAW_GOVERNANCE__SANDBOX__NETWORK_MODE` | `disabled`、`allowlist` 或 `inherit` / `disabled` | 出站网络隔离策略；`allowlist` 启动本机代理执行域名白名单与 anti-SSRF DNS 校验 |
+| `governance.sandbox.allowed_egress_domains` | `MULTICLAW_GOVERNANCE__SANDBOX__ALLOWED_EGRESS_DOMAINS` | string[] / `[]` | `network_mode="allowlist"` 时放行的域名或 `*.domain` 模式 |
 | `governance.sandbox.backend_probe_on_startup` | `MULTICLAW_GOVERNANCE__SANDBOX__BACKEND_PROBE_ON_STARTUP` | bool / `true` | 部署门禁 |
 | `governance.sandbox.unsafe_fallback_requires_debug` | `MULTICLAW_GOVERNANCE__SANDBOX__UNSAFE_FALLBACK_REQUIRES_DEBUG` | literal `true` / `true` | 固定保护，不可关闭 |
 | `governance.sandbox.write_protected_workspace_paths` | `MULTICLAW_GOVERNANCE__SANDBOX__WRITE_PROTECTED_WORKSPACE_PATHS` | string[] / `[".git"]` | 安全边界 |
@@ -172,6 +177,9 @@ JSON 合约：
 | `governance.sandbox.profiles.code_exec` | `MULTICLAW_GOVERNANCE__SANDBOX__PROFILES__CODE_EXEC` | string / `code_exec_python` | profile 名 |
 | `governance.sandbox.profiles.mcp_stdio` | `MULTICLAW_GOVERNANCE__SANDBOX__PROFILES__MCP_STDIO` | string / `mcp_stdio_local` | profile 名 |
 | `governance.sandbox.macos.seatbelt_profile_dir` | `MULTICLAW_GOVERNANCE__SANDBOX__MACOS__SEATBELT_PROFILE_DIR` | string / 空 | 部署相关；自定义 Seatbelt profile 目录 |
+| `governance.sandbox.linux.backend` | `MULTICLAW_GOVERNANCE__SANDBOX__LINUX__BACKEND` | `auto`、`nsjail` 或 `container` / `auto` | `auto` 优先 `nsjail`，不可用时探测容器后端回退 |
+| `governance.sandbox.linux.container_binary` | `MULTICLAW_GOVERNANCE__SANDBOX__LINUX__CONTAINER_BINARY` | string / `docker` | 容器运行时 CLI（如 `docker` 或 `podman`） |
+| `governance.sandbox.linux.container_image` | `MULTICLAW_GOVERNANCE__SANDBOX__LINUX__CONTAINER_IMAGE` | string / `python:3.12-slim` | 容器沙箱镜像 |
 | `governance.sandbox.linux.nsjail_path` | `MULTICLAW_GOVERNANCE__SANDBOX__LINUX__NSJAIL_PATH` | string / `/usr/bin/nsjail` | 部署相关 |
 | `governance.sandbox.linux.nsjail_config_dir` | `MULTICLAW_GOVERNANCE__SANDBOX__LINUX__NSJAIL_CONFIG_DIR` | string / 空 | 部署相关；自定义 nsjail config 目录 |
 
@@ -265,6 +273,15 @@ JWT 签名密钥必须恰好选择一个来源：
 | `mcp.config_path` | `MULTICLAW_MCP__CONFIG_PATH` | string / 空 | 信任边界；外部配置路径 |
 
 MCP 配置可启动本地进程或连接远程服务，必须视为代码和网络权限配置。stdio server 还受原生沙箱与最小授权控制；不要把租户可写配置直接提升为部署级 MCP 配置。
+
+## 可观测性：`observability`
+
+| TOML key | 环境变量 | 类型 / 默认值 / 约束 | 分类与说明 |
+|---|---|---|---|
+| `observability.prometheus_enabled` | `MULTICLAW_OBSERVABILITY__PROMETHEUS_ENABLED` | bool / `true` | 是否启用 `GET /metrics` Prometheus 端点 |
+| `observability.metrics_token` | `MULTICLAW_OBSERVABILITY__METRICS_TOKEN` | string / 空 | 敏感；配置后要求 `Authorization: Bearer <token>`，空值仅允许回环地址采集 |
+| `observability.otlp_endpoint` | `MULTICLAW_OBSERVABILITY__OTLP_ENDPOINT` | string / 空 | 部署相关；可选 OTLP exporter 目标地址 |
+| `observability.service_name` | `MULTICLAW_OBSERVABILITY__SERVICE_NAME` | string / `multiclaw` | 服务名标签 |
 
 ## 最小生产检查清单
 

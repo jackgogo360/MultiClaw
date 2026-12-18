@@ -1,3 +1,4 @@
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
 from dataclasses import dataclass, field
 
@@ -26,6 +27,7 @@ class ContextBuilder:
         progressive_enabled: bool = False,
         response_reserve_tokens: int = 0,
         l1_ratio: float = 0.6,
+        knowledge_retriever: Callable[[TenantContext, str, int], Awaitable[list[MemoryEntry]]] | None = None,
     ) -> None:
         self.memory = memory
         self.recent_turns = recent_turns
@@ -34,6 +36,7 @@ class ContextBuilder:
         self.progressive_enabled = progressive_enabled
         self.response_reserve_tokens = response_reserve_tokens
         self.l1_ratio = l1_ratio
+        self.knowledge_retriever = knowledge_retriever
 
     async def build(self, request: ContextRequest) -> list[dict]:
         return (await self.build_with_report(request)).messages
@@ -185,11 +188,22 @@ class ContextBuilder:
             request.user_input,
             top_k=5,
         )
-        return [
+        selected = [
             entry
             for entry in relevant_entries
             if entry.content not in recent_contents and entry.type != "chat_message"
         ]
+        if self.knowledge_retriever is not None and request.user_input.strip():
+            try:
+                rag_entries = await self.knowledge_retriever(request.context, request.user_input, 3)
+            except Exception:
+                rag_entries = []
+            seen = recent_contents | {entry.content for entry in selected}
+            for item in rag_entries:
+                if item.content and item.content not in seen:
+                    selected.append(item)
+                    seen.add(item.content)
+        return selected
 
     def _fit_l1_messages(
         self,

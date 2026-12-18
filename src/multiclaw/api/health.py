@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hmac
 import os
 import re
 from pathlib import Path
@@ -7,12 +8,17 @@ from typing import Any
 
 from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
-from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import JSONResponse, PlainTextResponse
 from sqlalchemy import text
 
 from multiclaw.cli import alembic_config
-from multiclaw.observability import increment_metric, record_trace_event
+from multiclaw.observability import (
+    current_metrics,
+    increment_metric,
+    record_trace_event,
+    render_prometheus,
+)
 from multiclaw.secrets.keyring import DeploymentKeyring, SecretKeyringError
 from multiclaw.storage.repositories.secrets import DeploymentSecretUsageRepository
 from multiclaw.storage.schema import metadata
@@ -37,6 +43,32 @@ async def health_live() -> dict[str, str]:
 async def health_ready(request: Request):
     payload = await _build_readiness_payload(request)
     return JSONResponse(payload, status_code=200 if payload["ready"] else 503)
+
+
+@router.get("/metrics")
+async def prometheus_metrics(request: Request) -> PlainTextResponse:
+    settings = getattr(request.app.state, "settings", None)
+    obs = getattr(settings, "observability", None)
+    if obs is not None and not getattr(obs, "prometheus_enabled", True):
+        raise HTTPException(status_code=404, detail="metrics disabled")
+
+    configured_token = str(getattr(obs, "metrics_token", "") or "").strip()
+    if configured_token:
+        auth_header = request.headers.get("authorization", "")
+        prefix = "Bearer "
+        supplied = auth_header[len(prefix) :].strip() if auth_header.startswith(prefix) else ""
+        if not supplied or not hmac.compare_digest(supplied, configured_token):
+            raise HTTPException(status_code=401, detail="invalid metrics token")
+    else:
+        client_host = (request.client.host if request.client else "") or ""
+        if client_host not in {"127.0.0.1", "::1", "localhost", "testclient"}:
+            raise HTTPException(status_code=403, detail="metrics restricted to loopback")
+
+    metrics = getattr(request.app.state, "operational_metrics", None) or current_metrics()
+    return PlainTextResponse(
+        render_prometheus(metrics),
+        media_type="text/plain; version=0.0.4; charset=utf-8",
+    )
 
 
 async def _build_readiness_payload(request: Request) -> dict[str, Any]:

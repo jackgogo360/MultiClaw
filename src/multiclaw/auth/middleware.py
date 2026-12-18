@@ -14,6 +14,7 @@ PUBLIC_EXACT = {
     "/multiclaw.png",
     "/api/health/live",
     "/api/health/ready",
+    "/metrics",
 }
 RECOVERY_ROUTE_METHODS = {
     ("GET", "/api/account/deletion"),

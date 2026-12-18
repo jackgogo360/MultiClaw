@@ -9,10 +9,12 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
+from time import perf_counter
+
 from multiclaw.config import Settings
 from multiclaw.events import Event, EventBus, EventRouter, ScopedEvent
 from multiclaw.governance import ExecutionGuard, PermissionChecker
-from multiclaw.observability import increment_metric, record_trace_event
+from multiclaw.observability import increment_metric, observe_metric, record_trace_event
 from multiclaw.storage.repositories.workflow import WorkflowRepository
 from multiclaw.storage.engine import Database
 from multiclaw.storage.repositories.memory import MemoryRepository
@@ -203,6 +205,7 @@ class CoreToolScheduler:
                 builder.name,
                 raw_params,
                 workspace_root=getattr(builder, "workspace_root", None),
+                context=context,
             )
             if decision.requires_approval:
                 approval = await self._persist_approval_request(
@@ -295,7 +298,14 @@ class CoreToolScheduler:
             async def execute_invocation() -> ToolExecutionResult:
                 nonlocal dispatch_started
                 dispatch_started = True
-                return await invocation.execute()
+                started = perf_counter()
+                result = await invocation.execute()
+                observe_metric(
+                    "multiclaw_tool_duration_ms",
+                    (perf_counter() - started) * 1000.0,
+                    labels={"operation": builder.name[:64], "status": result.status.value},
+                )
+                return result
 
             async def dispatch() -> ToolExecutionResult:
                 return await self._dispatch_after_check(
@@ -377,6 +387,7 @@ class CoreToolScheduler:
                 builder.name,
                 raw_params,
                 workspace_root=getattr(builder, "workspace_root", None),
+                context=context,
             )
             if decision.requires_approval:
                 approval_id = uuid.uuid4().hex
@@ -860,6 +871,7 @@ class CoreToolScheduler:
                 builder.name,
                 params_data,
                 workspace_root=getattr(builder, "workspace_root", None),
+                context=context,
             )
             if not decision.allow:
                 return await self._block_execution(

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ApiError, approveApi, type ApprovalRecord } from "@/lib/api";
+import { ApiError, approveApi, type ApprovalRecord, type RememberScope } from "@/lib/api";
 
 export interface ApprovalToolUIProps {
   approvalId?: string;
@@ -78,7 +78,7 @@ export function ApprovalToolUI({
     };
   }, [approvalId]);
 
-  const submitDecision = async (approved: boolean) => {
+  const submitDecision = async (approved: boolean, rememberScope: RememberScope = "once") => {
     if (!approvalId) {
       setError("Approval request id is missing.");
       return;
@@ -93,6 +93,7 @@ export function ApprovalToolUI({
         approvalId,
         approved,
         currentApproval.version,
+        rememberScope,
       );
       setApproval(result);
       respondToApproval?.({ approved });
@@ -190,27 +191,49 @@ export function ApprovalToolUI({
           }
         >
           {approval?.status === "approved"
-            ? "Approved"
+            ? approval.remembered_rule_id
+              ? "Approved (rule saved)"
+              : "Approved"
             : approval?.status === "rejected"
               ? "Rejected"
               : "Expired"}
         </div>
       ) : (
-        <div className="flex gap-2">
-          <button
-            className="flex-1 rounded-lg bg-accent py-2 text-sm font-medium text-background hover:brightness-110 disabled:opacity-50"
-            onClick={() => void submitDecision(true)}
-            disabled={busy}
-          >
-            Approve
-          </button>
-          <button
-            className="flex-1 rounded-lg border border-border bg-elevated py-2 text-sm font-medium text-muted-foreground hover:border-danger hover:bg-danger/10 hover:text-danger disabled:opacity-50"
-            onClick={() => void submitDecision(false)}
-            disabled={busy}
-          >
-            Reject
-          </button>
+        <div className="space-y-2">
+          <div className="flex gap-2">
+            <button
+              className="flex-1 rounded-lg bg-accent py-2 text-sm font-medium text-background hover:brightness-110 disabled:opacity-50"
+              onClick={() => void submitDecision(true, "once")}
+              disabled={busy}
+            >
+              Approve
+            </button>
+            <button
+              className="flex-1 rounded-lg border border-border bg-elevated py-2 text-sm font-medium text-muted-foreground hover:border-danger hover:bg-danger/10 hover:text-danger disabled:opacity-50"
+              onClick={() => void submitDecision(false, "once")}
+              disabled={busy}
+            >
+              Reject
+            </button>
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              className="flex-1 rounded-lg border border-border bg-elevated px-2 py-1 text-xs text-foreground hover:border-accent disabled:opacity-50"
+              onClick={() => void submitDecision(true, "session")}
+              disabled={busy}
+            >
+              Allow in Session
+            </button>
+            <button
+              type="button"
+              className="flex-1 rounded-lg border border-border bg-elevated px-2 py-1 text-xs text-foreground hover:border-accent disabled:opacity-50"
+              onClick={() => void submitDecision(true, "workspace")}
+              disabled={busy}
+            >
+              Allow in Workspace
+            </button>
+          </div>
         </div>
       )}
     </div>

@@ -137,6 +137,9 @@ class LLMSettings(BaseModel):
     default_provider: str = "openai"
     default_model: str = "gpt-4o"
     fallback_models: list[str] = Field(default_factory=list)
+    prompt_caching_enabled: bool = True
+    embedding_provider: str = ""
+    embedding_model: str = "text-embedding-3-small"
     providers: dict[str, dict[str, str]] = {}
     capability_tags: dict[str, list[str]] = {}
     model_providers: dict[str, str] = Field(default_factory=dict)
@@ -169,14 +172,19 @@ class MacOSSandboxSettings(BaseModel):
 
 
 class LinuxSandboxSettings(BaseModel):
+    backend: Literal["auto", "nsjail", "container"] = "auto"
     nsjail_path: str = "/usr/bin/nsjail"
     nsjail_config_dir: str = ""
+    container_binary: str = "docker"
+    container_image: str = "python:3.12-slim"
 
 
 class SandboxSettings(BaseModel):
     mode: Literal["auto", "host_unsafe_dev_only"] = "auto"
     backend_probe_on_startup: bool = True
     unsafe_fallback_requires_debug: Literal[True] = True
+    network_mode: Literal["disabled", "allowlist", "inherit"] = "disabled"
+    allowed_egress_domains: list[str] = Field(default_factory=list)
     write_protected_workspace_paths: list[str] = Field(default_factory=lambda: [".git"])
     read_hidden_workspace_paths: list[str] = Field(default_factory=lambda: [".env", ".env.*"])
     profiles: SandboxProfileNames = Field(default_factory=SandboxProfileNames)
@@ -291,6 +299,13 @@ class ResendSettings(BaseModel):
     mock: bool = False
 
 
+class ObservabilitySettings(BaseModel):
+    prometheus_enabled: bool = True
+    metrics_token: str = ""
+    otlp_endpoint: str = ""
+    service_name: str = "multiclaw"
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="MULTICLAW_",
@@ -319,6 +334,7 @@ class Settings(BaseSettings):
     brevo: BrevoSettings = Field(default_factory=BrevoSettings)
     resend: ResendSettings = Field(default_factory=ResendSettings)
     mcp: McpSettings = Field(default_factory=McpSettings)
+    observability: ObservabilitySettings = Field(default_factory=ObservabilitySettings)
 
     def __init__(self, _config_file: str | None = None, **kwargs: Any):
         config_path = Path(_config_file) if _config_file else Path("multiclaw.toml")
@@ -425,4 +441,6 @@ class Settings(BaseSettings):
             result["resend"] = data["resend"]
         if "mcp" in data:
             result["mcp"] = data["mcp"]
+        if "observability" in data:
+            result["observability"] = data["observability"]
         return result

@@ -576,8 +576,12 @@ async def lifespan(app: FastAPI):
                         pass
 
             collaboration_task = asyncio.create_task(collaboration_loop())
+        obs_settings = getattr(runtime_factory.settings, "observability", None)
         app.state.operational_metrics = OperationalMetrics()
-        app.state.trace_sink = TraceEventSink()
+        app.state.trace_sink = TraceEventSink(
+            otlp_endpoint=str(getattr(obs_settings, "otlp_endpoint", "") or ""),
+            service_name=str(getattr(obs_settings, "service_name", "multiclaw") or "multiclaw"),
+        )
         app.state.secret_resolver = getattr(runtime_factory, "secret_resolver", None)
         app.state.secret_keyring = getattr(app.state.secret_resolver, "_keyring", None)
         app.state.secret_credential_tester = (
@@ -811,6 +815,10 @@ app.include_router(secrets_router)
 app.include_router(plans_router)
 app.include_router(preferences_router)
 app.include_router(runs_router)
+from multiclaw.api.knowledge import router as knowledge_router
+app.include_router(knowledge_router)
+from multiclaw.api.permissions import router as permissions_router
+app.include_router(permissions_router)
 from multiclaw.api.collaboration import router as collaboration_router
 app.include_router(collaboration_router)
 
