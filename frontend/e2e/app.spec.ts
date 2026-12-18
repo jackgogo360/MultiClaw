@@ -77,10 +77,13 @@ test("authenticated chat, model/planning selection, settings tabs, and plan card
   const tasksPanel = page.getByRole("region", { name: "Tasks panel" });
   const tasksToggle = tasksPanel.getByRole("button", { name: /^Tasks/ });
   await expect(tasksToggle).toBeVisible();
+  await expect(tasksToggle).not.toHaveText("Tasks · 0");
   if ((await tasksToggle.getAttribute("aria-expanded")) !== "true") {
     await tasksToggle.click();
   }
-  await tasksPanel.locator("button").filter({ hasText: /Completed|Running|Pending/ }).first().click();
+  const sessionRuns = tasksPanel.getByLabel("Session runs");
+  await expect(sessionRuns).toBeVisible();
+  await sessionRuns.locator("button").first().click();
   await page.getByRole("button", { name: "Inspect Trace" }).click();
   await expect(page.getByLabel("Run trace timeline")).toBeVisible();
 

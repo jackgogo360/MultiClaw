@@ -4311,7 +4311,7 @@ async def test_chat_stale_stream_aborts_after_foreign_takeover_progress_and_does
     with TestClient(server.app):
         server.app.state.operational_metrics.clear()
         monkeypatch.setattr(server.app.state.settings.workflow, "heartbeat_ms", 20)
-        monkeypatch.setattr(server.app.state.settings.workflow, "lease_ttl_ms", 90)
+        monkeypatch.setattr(server.app.state.settings.workflow, "lease_ttl_ms", 1000)
         user_id, _ = await _seed_user(migrated_database, "stale-reacquire@example.com")
         async with AuthUnitOfWork(migrated_database) as auth_uow:
             user = await auth_uow.users.get_by_id(user_id)
@@ -5225,19 +5225,19 @@ async def test_chat_runtime_signal_stays_active_after_client_disconnect(migrated
                 context,
                 uow,
             )
-            for _ in range(6):
-                await anext(response.body_iterator)
-                if started.is_set():
-                    break
-            pending_chunk = asyncio.create_task(anext(response.body_iterator))
-            assert await asyncio.to_thread(started.wait, 3)
-            pending_chunk.cancel()
-            await asyncio.gather(pending_chunk, return_exceptions=True)
-            await response.body_iterator.aclose()
-            runtime = holder["runtime"]
-            assert runtime.active_executing_run_count == 1
-            producer_context = next(iter(server.app.state.background_runs._producers.values())).context
-            await server.app.state.background_runs.cancel(producer_context)
+        for _ in range(6):
+            await anext(response.body_iterator)
+            if started.is_set():
+                break
+        pending_chunk = asyncio.create_task(anext(response.body_iterator))
+        assert await asyncio.to_thread(started.wait, 3)
+        pending_chunk.cancel()
+        await asyncio.gather(pending_chunk, return_exceptions=True)
+        await response.body_iterator.aclose()
+        runtime = holder["runtime"]
+        assert runtime.active_executing_run_count == 1
+        producer_context = next(iter(server.app.state.background_runs._producers.values())).context
+        await server.app.state.background_runs.cancel(producer_context)
 
     runtime = holder["runtime"]
     assert runtime.active_executing_run_count == 0
@@ -5291,13 +5291,13 @@ async def test_chat_runtime_signal_resets_when_client_closes_after_first_chunk(
                 context,
                 uow,
             )
-            runtime = holder["runtime"]
-            assert runtime.active_executing_run_count == 1
-            assert runtime.active_run_count == 1
-            await anext(response.body_iterator)
-            await response.body_iterator.aclose()
-            producer_context = next(iter(server.app.state.background_runs._producers.values())).context
-            await server.app.state.background_runs.wait(producer_context)
+        runtime = holder["runtime"]
+        assert runtime.active_executing_run_count == 1
+        assert runtime.active_run_count == 1
+        await anext(response.body_iterator)
+        await response.body_iterator.aclose()
+        producer_context = next(iter(server.app.state.background_runs._producers.values())).context
+        await server.app.state.background_runs.wait(producer_context)
 
     runtime = holder["runtime"]
     assert runtime.active_executing_run_count == 0

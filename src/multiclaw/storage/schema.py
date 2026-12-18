@@ -15,7 +15,7 @@ from sqlalchemy import (
     column,
     func,
 )
-from sqlalchemy.dialects.mysql import MEDIUMTEXT, VARCHAR
+from sqlalchemy.dialects.mysql import MEDIUMTEXT, VARBINARY, VARCHAR
 from sqlalchemy.sql.naming import conv
 
 NAMING_CONVENTION = {
@@ -843,7 +843,7 @@ user_secrets = Table(
     Column("format_version", Integer, nullable=False),
     Column("algorithm", String(32), nullable=False),
     Column("key_version", Integer, nullable=False),
-    Column("nonce", LargeBinary(12), nullable=False),
+    Column("nonce", LargeBinary(12).with_variant(VARBINARY(12), "mysql"), nullable=False),
     Column("ciphertext", LargeBinary, nullable=False),
     Column("created_at", BIGINT, nullable=False),
     Column("updated_at", BIGINT, nullable=False),
