@@ -275,7 +275,7 @@ export function TaskPanel() {
       {isOpen && (
         <div className="mt-2 max-h-80 overflow-auto">
           <p className="mb-2 text-xs text-muted-foreground">Tasks continue when you close this page. Reopen this conversation to view progress.</p>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2" aria-label="Session runs">
             {runs.slice(0, 10).map((run) => (
               <button
                 type="button"

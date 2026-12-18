@@ -47,7 +47,6 @@ jobs:
     env:
       MULTICLAW_DATABASE__DRIVER: ${{ matrix.backend }}
       MULTICLAW_DATABASE__URL: ${{ matrix.backend == 'mysql' && 'mysql+aiomysql://multiclaw:multiclaw_test@127.0.0.1:3306/multiclaw_test' || 'sqlite+aiosqlite:///./ci.sqlite3' }}
-      MULTICLAW_TEST_MYSQL_URL: ${{ matrix.backend == 'mysql' && 'mysql+aiomysql://multiclaw:multiclaw_test@127.0.0.1:3306/multiclaw_test' || '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -71,9 +70,13 @@ jobs:
       - run: uv run multiclaw db check
 
       - name: Durable Plan fault windows
+        env:
+          MULTICLAW_TEST_MYSQL_URL: ${{ matrix.backend == 'mysql' && 'mysql+aiomysql://multiclaw:multiclaw_test@127.0.0.1:3306/multiclaw_test' || '' }}
         run: uv run pytest tests/integration/test_plan_faults.py -q
 
-      - run: uv run pytest -q
+      - env:
+          MULTICLAW_TEST_MYSQL_URL: ${{ matrix.backend == 'mysql' && 'mysql+aiomysql://multiclaw:multiclaw_test@127.0.0.1:3306/multiclaw_test' || '' }}
+        run: uv run pytest -q
 
   frontend:
     runs-on: ubuntu-24.04
