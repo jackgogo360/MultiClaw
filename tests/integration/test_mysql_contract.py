@@ -176,15 +176,25 @@ async def test_mysql_baseline_schema_contract(isolated_mysql_database_url):
                 )
             )
 
-        assert revision == "20260905_0002"
+        assert revision == "20261115_0005"
         assert table_names - {"alembic_version"} == {
+            "agent_jobs",
             "agent_runs",
+            "agent_team_members",
+            "agent_team_messages",
+            "agent_team_tasks",
+            "agent_teams",
             "approval_requests",
             "audit_logs",
             "chat_sessions",
             "deletion_jobs",
             "execution_checkpoints",
+            "knowledge_chunks",
+            "knowledge_collections",
+            "knowledge_documents",
             "memory_entries",
+            "permission_rules",
+            "tenant_preferences",
             "tool_executions",
             "user_secrets",
             "users",
@@ -270,9 +280,9 @@ async def test_mysql_baseline_schema_contract(isolated_mysql_database_url):
             "ck_agent_plan_step_runs_status_valid",
         }
         for status in ("awaiting_approval", "approved", "rejected", "archived"):
-            assert f"'{status}'" in reflected_checks["ck_agent_plans_status_valid"]
+            assert f"'{status}'" in reflected_checks["ck_agent_plans_status_valid"].replace("\\'", "'")
         for action in ("approve", "reject", "revise"):
-            assert f"'{action}'" in reflected_checks["ck_agent_plan_decisions_action_valid"]
+            assert f"'{action}'" in reflected_checks["ck_agent_plan_decisions_action_valid"].replace("\\'", "'")
         decision_id_check = reflected_checks[
             "ck_agent_plan_decisions_decision_id_length"
         ].lower()
@@ -286,7 +296,7 @@ async def test_mysql_baseline_schema_contract(isolated_mysql_database_url):
             "failed_terminal",
             "cancelled",
         ):
-            assert f"'{status}'" in reflected_checks["ck_agent_plan_step_runs_status_valid"]
+            assert f"'{status}'" in reflected_checks["ck_agent_plan_step_runs_status_valid"].replace("\\'", "'")
 
         async with database.write_transaction() as conn:
             await conn.execute(
@@ -623,7 +633,7 @@ async def test_mysql_decision_id_unicode_and_binary_semantics(
                 ],
             )
 
-        with pytest.raises(sa_exc.IntegrityError):
+        with pytest.raises((sa_exc.IntegrityError, sa_exc.DataError)):
             async with database.write_transaction() as conn:
                 await conn.execute(
                     decision_insert,

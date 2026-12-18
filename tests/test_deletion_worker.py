@@ -8,7 +8,8 @@ from uuid import uuid4
 
 import pytest
 from alembic import command
-from sqlalchemy import delete, insert, select, update
+from sqlalchemy import delete, insert, select, text, update
+from sqlalchemy.engine import make_url
 
 from multiclaw.cli import alembic_config
 from multiclaw.config.settings import DatabaseSettings, Settings
@@ -48,13 +49,27 @@ async def _upgrade_database(url: str) -> Database:
 @pytest.fixture(params=("sqlite", "mysql"))
 async def deletion_database(request: pytest.FixtureRequest, tmp_path: Path):
     if request.param == "mysql":
-        url = _ORIGINAL_TEST_MYSQL_URL or os.getenv("MULTICLAW_TEST_MYSQL_URL")
-        if not url:
+        base_url = _ORIGINAL_TEST_MYSQL_URL or os.getenv("MULTICLAW_TEST_MYSQL_URL")
+        if not base_url:
             pytest.skip("MULTICLAW_TEST_MYSQL_URL is not configured")
-    else:
-        url = _sqlite_url(tmp_path)
+        admin_database = Database.create(DatabaseSettings(driver="mysql", url=base_url))
+        schema_name = f"multiclaw_dw_{uuid4().hex[:12]}"
+        temporary_url = make_url(base_url).set(database=schema_name).render_as_string(hide_password=False)
+        try:
+            async with admin_database.write_transaction() as conn:
+                await conn.execute(text(f"CREATE DATABASE `{schema_name}` CHARACTER SET utf8mb4"))
+            database = await _upgrade_database(temporary_url)
+            try:
+                yield database
+            finally:
+                await database.dispose()
+        finally:
+            async with admin_database.write_transaction() as conn:
+                await conn.execute(text(f"DROP DATABASE IF EXISTS `{schema_name}`"))
+            await admin_database.dispose()
+        return
 
-    database = await _upgrade_database(url)
+    database = await _upgrade_database(_sqlite_url(tmp_path))
     try:
         yield database
     finally:

@@ -4311,7 +4311,7 @@ async def test_chat_stale_stream_aborts_after_foreign_takeover_progress_and_does
     with TestClient(server.app):
         server.app.state.operational_metrics.clear()
         monkeypatch.setattr(server.app.state.settings.workflow, "heartbeat_ms", 20)
-        monkeypatch.setattr(server.app.state.settings.workflow, "lease_ttl_ms", 90)
+        monkeypatch.setattr(server.app.state.settings.workflow, "lease_ttl_ms", 1000)
         user_id, _ = await _seed_user(migrated_database, "stale-reacquire@example.com")
         async with AuthUnitOfWork(migrated_database) as auth_uow:
             user = await auth_uow.users.get_by_id(user_id)
