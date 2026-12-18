@@ -96,6 +96,7 @@ from multiclaw.api.approvals import router as approvals_router
 from multiclaw.api.chat import router as chat_router
 from multiclaw.api.health import router as health_router
 from multiclaw.api.plans import router as plans_router
+from multiclaw.api.preferences import router as preferences_router
 from multiclaw.api.runs import router as runs_router
 from multiclaw.api.secrets import router as secrets_router
 from multiclaw.api.sessions import router as sessions_router
@@ -808,6 +809,7 @@ app.include_router(sessions_router)
 app.include_router(chat_router)
 app.include_router(secrets_router)
 app.include_router(plans_router)
+app.include_router(preferences_router)
 app.include_router(runs_router)
 from multiclaw.api.collaboration import router as collaboration_router
 app.include_router(collaboration_router)

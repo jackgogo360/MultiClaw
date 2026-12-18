@@ -20,6 +20,7 @@ from multiclaw.storage.repositories.deletions import (
 )
 from multiclaw.storage.repositories.memory import MemoryRepository
 from multiclaw.storage.repositories.plans import PlanRepository
+from multiclaw.storage.repositories.preferences import TenantPreferencesRepository
 from multiclaw.storage.repositories.secrets import SecretsRepository
 from multiclaw.storage.repositories.sessions import SessionRepository
 from multiclaw.storage.repositories.workflow import WorkflowRepository
@@ -191,6 +192,7 @@ class TenantUnitOfWork(_BaseUnitOfWork["TenantUnitOfWork"]):
     sessions: SessionRepository
     memory: MemoryRepository
     plans: PlanRepository
+    preferences: TenantPreferencesRepository
     secrets: SecretsRepository
     workflow: WorkflowRepository
 
@@ -219,6 +221,11 @@ class TenantUnitOfWork(_BaseUnitOfWork["TenantUnitOfWork"]):
             self._database.dialect,
             self._context,
             self._planning_settings,
+        )
+        self.preferences = TenantPreferencesRepository(
+            self.conn,
+            self._context,
+            self._database.dialect,
         )
         self.secrets = SecretsRepository(self.conn, self._database.dialect, self._context)
         self.workflow = WorkflowRepository(

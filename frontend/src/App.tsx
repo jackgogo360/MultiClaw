@@ -24,6 +24,7 @@ import { shouldLogChatDebug } from "@/chat-debug";
 import { extractLatestUserText } from "@/lib/chat-request";
 import { sessionStore } from "@/lib/session-store";
 import { chatStore } from "@/lib/chat-store";
+import { preferencesStore } from "@/lib/preferences-store";
 import { ensureCsrfToken } from "@/lib/security";
 import { planStore } from "@/lib/plan-store";
 import type { PlanDataPart } from "@/lib/api";
@@ -185,6 +186,12 @@ function ChatApp() {
   const [showRecovery, setShowRecovery] = useState(false);
   const recoveryMode = showRecovery || accountStatus === "pending_purge";
 
+  useEffect(() => {
+    if (isAuthenticated && accountStatus === "active") {
+      void preferencesStore.refresh();
+    }
+  }, [isAuthenticated, accountStatus]);
+
   const transport = useMemo(
     () =>
       new AssistantChatTransport({
@@ -196,6 +203,7 @@ function ChatApp() {
               messages as Parameters<typeof extractLatestUserText>[0]
             );
             const sessionId = sessionStore.getSnapshot().currentId ?? undefined;
+            const prefSnapshot = preferencesStore.getSnapshot();
             chatStore.clearActiveRun();
 
             if (shouldLogChatDebug({ hostname: window.location.hostname })) {
@@ -210,6 +218,8 @@ function ChatApp() {
               body: {
                 message: latestMessage,
                 session_id: sessionId,
+                ...(prefSnapshot.selectedModel ? { model: prefSnapshot.selectedModel } : {}),
+                ...(prefSnapshot.planningMode ? { planning_mode: prefSnapshot.planningMode } : {}),
               },
             };
           } catch (error) {

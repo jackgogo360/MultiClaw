@@ -136,6 +136,7 @@ class LLMProviderSettings(BaseModel):
 class LLMSettings(BaseModel):
     default_provider: str = "openai"
     default_model: str = "gpt-4o"
+    fallback_models: list[str] = Field(default_factory=list)
     providers: dict[str, dict[str, str]] = {}
     capability_tags: dict[str, list[str]] = {}
     model_providers: dict[str, str] = Field(default_factory=dict)

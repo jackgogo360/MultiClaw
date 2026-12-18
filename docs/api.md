@@ -67,7 +67,8 @@ mock 邮件模式只跳过 provider 调用，不返回验证码，因此适合�
 
 - `message`，或 assistant-ui `messages` 中最后一条用户文本；
 - `session_id`，兼容字段 `id`；两者都不提供时创建新 session。
-- `planning_mode`：`never`、`auto` 或 `always`；省略时使用部署配置。消息的 `plan:` 前缀优先强制请求计划。
+- `model`：可选模型 ID（须在已配置模型目录中，否则返回 `422`）；省略时依次使用租户偏好 `default_model` 与部署默认模型。
+- `planning_mode`：`never`、`auto` 或 `always`；省略时依次使用租户偏好 `default_planning_mode` 与部署配置。消息的 `plan:` 前缀优先强制请求计划。
 
 服务在返回流之前完成 session 作用域检查、用户消息持久化、runtime acquire、run lease 与初始 checkpoint 写入。并发超过租户 run 配额返回 `429`；runtime 容量或可用性不足返回 `503`，可能带 `Retry-After`。
 
@@ -168,6 +169,16 @@ mock 邮件模式只跳过 provider 调用，不返回验证码，因此适合�
 | `POST /api/secrets/{provider}/{name}/test` | CSRF + 近期认证 | 用短生命周期明文验证凭据；只返回 `{ok:true}` |
 
 API 从不返回 plaintext。keyring 不可用时写入/测试返回 `503`；不存在为 `404`；不支持的验证目标或无效凭据为 `422`；上游验证服务不可用为 `503`。
+
+## 模型、偏好、能力与用量
+
+| 方法与路径 | 额外要求 | 语义 |
+|---|---|---|
+| `GET /api/models` | 无 | 返回模型目录（含 `provider`、`capability_tags`、`available`、`is_default`）及当前生效默认模型 |
+| `GET /api/preferences` | 无 | 返回当前租户工作区偏好（`default_model`、`default_planning_mode`、`fallback_models`、`disabled_mcp_servers`、`disabled_skills`） |
+| `PUT /api/preferences` | CSRF | 更新上述偏好；未知 `default_model` 或 `fallback_models` 返回 `422` |
+| `GET /api/runtime/capabilities` | 无 | 返回 Skills 列表、MCP 服务器状态与启用状态，以及脱敏沙箱 readiness 摘要 |
+| `GET /api/usage/summary` | 无 | 返回今日配额占用、累计 run/Token/估算费用及 `by_model` 分模型统计 |
 
 ## 账号删除：`/api/account/deletion`
 

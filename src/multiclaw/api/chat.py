@@ -12,6 +12,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from multiclaw.api.dependencies import tenant_context, tenant_uow
+from multiclaw.api.preferences import configured_model_ids
 from multiclaw.events import EventScope, ScopedEvent
 from multiclaw.memory import MemoryEntry
 from multiclaw.observability import increment_metric, record_plan_operation, record_trace_event
@@ -23,7 +24,7 @@ from multiclaw.planner.models import (
     PlanningMode,
     PlanningRoute,
 )
-from multiclaw.planner.generator import PlanGenerationError
+from multiclaw.planner.generator import PlanGenerationError, PlanGenerator
 from multiclaw.planner.policy import PlanningPolicy, PlanningUnavailableError
 from multiclaw.planner.service import PlanningService
 from multiclaw.runtime.pool import RuntimeUnavailableError
@@ -59,6 +60,7 @@ class ChatRequest(BaseModel):
     id: str | None = None
     messages: list[dict[str, Any]] | None = None
     planning_mode: PlanningMode | None = None
+    model: str | None = None
 
 
 def normalize_planning_request(
@@ -155,6 +157,10 @@ async def iterate_message_stream(
     workflow_recovery=None,
     workflow_continuation=None,
     persisted_user_turn_index: int | None = None,
+    model: str | None = None,
+    fallback_models: list[str] | None = None,
+    disabled_mcp_servers: list[str] | None = None,
+    disabled_skills: list[str] | None = None,
 ):
     signature = inspect.signature(handler)
     kwargs = {"context": context}
@@ -168,6 +174,14 @@ async def iterate_message_stream(
         kwargs["workflow_continuation"] = workflow_continuation
     if _accepts_keyword(signature, "persisted_user_turn_index") and persisted_user_turn_index is not None:
         kwargs["persisted_user_turn_index"] = persisted_user_turn_index
+    if _accepts_keyword(signature, "model") and model is not None:
+        kwargs["model"] = model
+    if _accepts_keyword(signature, "fallback_models") and fallback_models is not None:
+        kwargs["fallback_models"] = fallback_models
+    if _accepts_keyword(signature, "disabled_mcp_servers") and disabled_mcp_servers is not None:
+        kwargs["disabled_mcp_servers"] = disabled_mcp_servers
+    if _accepts_keyword(signature, "disabled_skills") and disabled_skills is not None:
+        kwargs["disabled_skills"] = disabled_skills
     async for item in handler(user_input, **kwargs):
         yield item
 
@@ -179,6 +193,11 @@ async def _chat(
     uow: TenantUnitOfWork = Depends(tenant_uow, scope="function"),
 ):
     message = _resolve_chat_message(req)
+    requested_model: str | None = None
+    if req.model is not None:
+        requested_model = req.model.strip()
+        if not requested_model or requested_model not in set(configured_model_ids(request.app.state.settings)):
+            raise HTTPException(status_code=422, detail=f"Unknown model: {req.model}")
     has_session_id = req.session_id is not None
     has_id_alias = req.id is not None
     requested_session_id = req.session_id if has_session_id else req.id
@@ -226,9 +245,26 @@ async def _chat(
             turn_index=user_turn_index,
         )
     )
+    prefs = await uow.preferences.get() if hasattr(uow, "preferences") else None
     # Source user turn is committed before any model call. This ID is used as
     # the durable Plan provenance reference.
     await uow.commit()
+
+    effective_model = (
+        requested_model
+        or (prefs.default_model if prefs is not None else None)
+        or request.app.state.settings.llm.default_model
+    )
+    effective_planning_default = request.app.state.settings.planning.default_mode
+    if prefs is not None and prefs.default_planning_mode:
+        effective_planning_default = PlanningMode(prefs.default_planning_mode)
+    effective_fallbacks = (
+        list(prefs.fallback_models)
+        if prefs is not None and prefs.fallback_models
+        else list(getattr(request.app.state.settings.llm, "fallback_models", []) or [])
+    )
+    disabled_mcp_servers = list(prefs.disabled_mcp_servers) if prefs is not None else []
+    disabled_skills = list(prefs.disabled_skills) if prefs is not None else []
 
     from multiclaw.runtime.inference import inference_scope
     with inference_scope(run_context, settings=request.app.state.settings,
@@ -238,7 +274,7 @@ async def _chat(
             objective, planning_mode, trigger_mode = normalize_planning_request(
                 message,
                 req.planning_mode,
-                request.app.state.settings.planning.default_mode,
+                effective_planning_default,
             )
             planning_policy = getattr(runtime, "planning_policy", None)
             if planning_policy is None:
@@ -257,10 +293,17 @@ async def _chat(
                 else:
                     planning_policy = PlanningPolicy(
                         agent_router,
-                        default_model=request.app.state.settings.llm.default_model,
+                        default_model=effective_model,
                         classification_model=request.app.state.settings.planning.classification_model,
                         enabled=request.app.state.settings.planning.enabled,
                     )
+            elif isinstance(planning_policy, PlanningPolicy) and effective_model != planning_policy._default_model:
+                planning_policy = PlanningPolicy(
+                    planning_policy._router,
+                    default_model=effective_model,
+                    classification_model=planning_policy._classification_model,
+                    enabled=planning_policy._enabled,
+                )
             if planning_policy is not None:
                 try:
                     planning_decision = await planning_policy.decide(objective, planning_mode)
@@ -284,6 +327,12 @@ async def _chat(
                 if generator is None:
                     generator = getattr(getattr(runtime, "plan_execution", None), "planning_service", None)
                     generator = getattr(generator, "_generator", None)
+                if isinstance(generator, PlanGenerator) and effective_model != generator._default_model:
+                    generator = PlanGenerator(
+                        generator._router,
+                        default_model=effective_model,
+                        generation_model=generator._generation_model,
+                    )
                 service = getattr(getattr(runtime, "plan_execution", None), "planning_service", None)
                 if service is None:
                     service = PlanningService(
@@ -590,6 +639,10 @@ async def _chat(
                                     workflow_recovery=workflow_recovery,
                                     workflow_continuation=workflow_continuation,
                                     persisted_user_turn_index=user_turn_index,
+                                    model=effective_model,
+                                    fallback_models=effective_fallbacks,
+                                    disabled_mcp_servers=disabled_mcp_servers,
+                                    disabled_skills=disabled_skills,
                                 ):
                                     await token_queue.put(item)
                             except Exception as exc:

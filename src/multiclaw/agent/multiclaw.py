@@ -1,3 +1,4 @@
+import inspect
 import json
 import logging
 import re
@@ -575,30 +576,74 @@ class MultiClawAgent(ToolCallAgent):
     async def _collect_completion_text_response(
         self,
         messages: list[dict[str, Any]],
+        *,
+        model: str | None = None,
+        fallback_models: list[str] | None = None,
     ) -> str:
+        kwargs: dict[str, Any] = {}
+        if fallback_models is not None and self._method_accepts_kwarg(self.router.completion, "fallback_models"):
+            kwargs["fallback_models"] = fallback_models
         response = await self.router.completion(
-            model=self.settings.llm.default_model,
+            model=model or self.settings.llm.default_model,
             messages=messages,
             tools=None,
+            **kwargs,
         )
         return response.content
 
     async def _collect_plain_text_response(
         self,
         messages: list[dict[str, Any]],
+        *,
+        model: str | None = None,
+        fallback_models: list[str] | None = None,
     ) -> str:
         full_text = ""
         reasoning_text = ""
+        kwargs: dict[str, Any] = {}
+        if fallback_models is not None and self._method_accepts_kwarg(self.router.stream_completion, "fallback_models"):
+            kwargs["fallback_models"] = fallback_models
         async for event in self.router.stream_completion(
-            model=self.settings.llm.default_model,
+            model=model or self.settings.llm.default_model,
             messages=messages,
             tools=None,
+            **kwargs,
         ):
             if event["type"] == "token":
                 full_text += event["content"]
             elif event["type"] == "reasoning":
                 reasoning_text += event["content"]
         return full_text or reasoning_text
+
+    @staticmethod
+    def _method_accepts_kwarg(fn: Any, kwarg: str) -> bool:
+        try:
+            sig = inspect.signature(fn)
+        except (TypeError, ValueError):
+            return False
+        if kwarg in sig.parameters:
+            return True
+        return any(p.kind is inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
+
+    @staticmethod
+    def _mcp_prefix(server_name: str) -> str:
+        sanitized = "".join(c if c.isalnum() or c in ("_", "-") else "_" for c in server_name)
+        return f"mcp__{sanitized}__"
+
+    @classmethod
+    def _filter_tools_for_disabled_mcp(
+        cls,
+        tools: list[dict],
+        disabled_mcp_servers: set[str] | None,
+    ) -> list[dict]:
+        if not disabled_mcp_servers:
+            return tools
+        prefixes = tuple(cls._mcp_prefix(name) for name in disabled_mcp_servers)
+        return [
+            tool
+            for tool in tools
+            if not str(tool.get("function", {}).get("name", "")).startswith(prefixes)
+        ]
 
     async def _generate_final_summary(
         self,
@@ -637,29 +682,44 @@ class MultiClawAgent(ToolCallAgent):
         workflow_continuation=None,
         workflow_recovery=None,
         persisted_user_turn_index: int | None = None,
+        model: str | None = None,
+        fallback_models: list[str] | None = None,
+        disabled_mcp_servers: set[str] | None = None,
+        disabled_skills: set[str] | None = None,
     ) -> AsyncIterator[dict[str, Any]]:
         del run_lease, workflow_recovery
         logger.info("handle_message_stream: %r", user_input[:80])
+        effective_model = model or self.settings.llm.default_model
 
         try:
             await self.transition(AgentState.THINKING, context=context)
 
             # --- Skill handling ---
             user_msg = user_input
+            blocked_skills = disabled_skills or set()
 
             if user_input.startswith("/"):
                 parts = user_input[1:].split(None, 1)
                 skill_name = parts[0]
                 args = parts[1] if len(parts) > 1 else ""
-                body = self.skill_manager.invoke(skill_name, args)
-                if body is not None:
-                    yield {"type": "skill", "name": skill_name, "active": True}
+                if skill_name not in blocked_skills:
+                    body = self.skill_manager.invoke(skill_name, args)
+                    if body is not None:
+                        yield {"type": "skill", "name": skill_name, "active": True}
             else:
-                activated = self.skill_manager.process_message(user_msg)
+                activated = [
+                    s
+                    for s in self.skill_manager.process_message(user_msg)
+                    if s.name not in blocked_skills
+                ]
                 for s in activated:
                     yield {"type": "skill", "name": s.name, "active": True}
 
-            skill_prompts = self.skill_manager.get_active_skill_prompts()
+            skill_prompts = [
+                (name, body)
+                for name, body in self.skill_manager.get_active_skill_prompts()
+                if name not in blocked_skills
+            ]
 
             messages = await self._build_context(
                 ContextRequest(
@@ -677,7 +737,10 @@ class MultiClawAgent(ToolCallAgent):
             )
             if persisted_user_turn_index is None:
                 await self._save_chat_msg(context, "user", user_msg, next_turn_index)
-            tools = self.registry.to_openai_schemas()
+            tools = self._filter_tools_for_disabled_mcp(
+                self.registry.to_openai_schemas(),
+                disabled_mcp_servers,
+            )
             max_rounds = self.settings.agent.max_tool_rounds
             controller = self._build_resilience_controller()
 
@@ -693,10 +756,17 @@ class MultiClawAgent(ToolCallAgent):
 
                 try:
                     await self._raise_if_cancel_requested(context)
+                    stream_kwargs: dict[str, Any] = {}
+                    if fallback_models is not None and self._method_accepts_kwarg(
+                        self.router.stream_completion,
+                        "fallback_models",
+                    ):
+                        stream_kwargs["fallback_models"] = fallback_models
                     async for event in self.router.stream_completion(
-                        model=self.settings.llm.default_model,
+                        model=effective_model,
                         messages=messages,
                         tools=tools,
+                        **stream_kwargs,
                     ):
                         if event["type"] == "token":
                             full_text += event["content"]
@@ -859,7 +929,11 @@ class MultiClawAgent(ToolCallAgent):
             try:
                 full_text = await self._generate_final_summary(
                     messages,
-                    self._collect_plain_text_response,
+                    lambda msgs: self._collect_plain_text_response(
+                        msgs,
+                        model=effective_model,
+                        fallback_models=fallback_models,
+                    ),
                     before_model=lambda: self._raise_if_cancel_requested(context),
                 )
             except PlanCancellationRequested:

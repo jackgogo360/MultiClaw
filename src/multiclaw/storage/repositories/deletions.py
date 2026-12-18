@@ -671,6 +671,8 @@ class DeletionJobRepository(_ScopedDeletionRepository):
         await self._conn.execute(delete(memory_entries).where(memory_entries.c.tenant_id == scoped_tenant_id))
         await self._conn.execute(delete(chat_sessions).where(chat_sessions.c.tenant_id == scoped_tenant_id))
         await self._conn.execute(delete(user_secrets).where(user_secrets.c.tenant_id == scoped_tenant_id))
+        from multiclaw.storage.schema import tenant_preferences
+        await self._conn.execute(delete(tenant_preferences).where(tenant_preferences.c.tenant_id == scoped_tenant_id))
         await self._conn.execute(delete(workspaces).where(workspaces.c.tenant_id == scoped_tenant_id))
         await self._conn.execute(
             delete(verification_codes).where(

@@ -41,6 +41,7 @@ class InferenceBudget:
     estimated: bool = False
     estimated_cost: float = 0.0
     priced_calls: int = 0
+    by_model: dict[str, dict[str, Any]] = field(default_factory=dict)
     loaded: bool = False
     objective: str = ""
     steering: list[str] = field(default_factory=list)
@@ -64,6 +65,7 @@ class InferenceBudget:
             "estimated": self.estimated,
             "estimated_cost": self.estimated_cost if self.priced_calls else None,
             "cost_complete": self.priced_calls == self.model_calls,
+            "by_model": self.by_model,
             "limits": {
                 "max_run_tokens": self.settings.runtime.max_run_tokens,
                 "max_run_seconds": self.settings.runtime.max_run_seconds,
@@ -92,6 +94,9 @@ class InferenceBudget:
                 setattr(self, name, int(entry.metadata.get(name, 0)))
             self.estimated = bool(entry.metadata.get("estimated", False))
             self.estimated_cost = float(entry.metadata.get("estimated_cost") or 0)
+            raw_by_model = entry.metadata.get("by_model")
+            if isinstance(raw_by_model, dict):
+                self.by_model = dict(raw_by_model)
             task_context = entry.metadata.get("task_context", {})
             self.objective = task_context.get("objective", "")
             self.steering = list(task_context.get("steering", []))
@@ -111,18 +116,29 @@ class InferenceBudget:
         reported = "input_tokens" in usage and "output_tokens" in usage
         input_tokens = max(0, int(usage.get("input_tokens", input_estimate)))
         output_tokens = max(0, int(usage.get("output_tokens", estimate_tokens(output))))
+        call_total_tokens = max(input_tokens + output_tokens, int(usage.get("total_tokens", 0)))
         self.input_tokens += input_tokens
         self.output_tokens += output_tokens
-        self.total_tokens += max(input_tokens + output_tokens, int(usage.get("total_tokens", 0)))
+        self.total_tokens += call_total_tokens
         self.model_calls += 1
         self.estimated |= not reported
         prices = self.settings.llm.token_prices.get(model)
+        call_cost = 0.0
         if prices is not None:
-            self.estimated_cost += (
+            call_cost = (
                 input_tokens * max(0, prices.get("input_per_million", 0))
                 + output_tokens * max(0, prices.get("output_per_million", 0))
             ) / 1_000_000
+            self.estimated_cost += call_cost
             self.priced_calls += 1
+        model_entry = dict(self.by_model.get(model, {}))
+        model_entry["input_tokens"] = int(model_entry.get("input_tokens", 0)) + input_tokens
+        model_entry["output_tokens"] = int(model_entry.get("output_tokens", 0)) + output_tokens
+        model_entry["total_tokens"] = int(model_entry.get("total_tokens", 0)) + call_total_tokens
+        model_entry["model_calls"] = int(model_entry.get("model_calls", 0)) + 1
+        if prices is not None:
+            model_entry["estimated_cost"] = float(model_entry.get("estimated_cost", 0.0)) + call_cost
+        self.by_model[model] = model_entry
         if self.database is None or self.context.run_id is None:
             return
         payload = self.payload() | {"priced_calls": self.priced_calls,
@@ -142,11 +158,24 @@ class InferenceBudget:
                 memory_entries.c.session_id.is_(None), memory_entries.c.id == daily_id,
             ))
             existing = result.scalar_one_or_none()
-            daily_total = int(json.loads(existing).get("total_tokens", 0)) if existing else 0
+            existing_meta = json.loads(existing) if existing else {}
+            daily_total = int(existing_meta.get("total_tokens", 0))
+            daily_by_model = dict(existing_meta.get("by_model") or {})
+            daily_model = dict(daily_by_model.get(model) or {})
+            daily_model["input_tokens"] = int(daily_model.get("input_tokens", 0)) + input_tokens
+            daily_model["output_tokens"] = int(daily_model.get("output_tokens", 0)) + output_tokens
+            daily_model["total_tokens"] = int(daily_model.get("total_tokens", 0)) + call_total_tokens
+            daily_model["model_calls"] = int(daily_model.get("model_calls", 0)) + 1
+            if prices is not None:
+                daily_model["estimated_cost"] = float(daily_model.get("estimated_cost", 0.0)) + call_cost
+            daily_by_model[model] = daily_model
             await repository.save(MemoryEntry(
                 id=daily_id, content="Tenant daily inference usage", type="tenant_usage",
-                metadata={"date": datetime.now(UTC).date().isoformat(),
-                          "total_tokens": daily_total + max(input_tokens + output_tokens, int(usage.get("total_tokens", 0)))},
+                metadata={
+                    "date": datetime.now(UTC).date().isoformat(),
+                    "total_tokens": daily_total + call_total_tokens,
+                    "by_model": daily_by_model,
+                },
             ))
 
 

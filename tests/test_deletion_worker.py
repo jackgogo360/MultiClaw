@@ -715,6 +715,7 @@ async def test_purge_account_uses_restricted_fk_order_and_retains_other_tenant_r
         "memory_entries",
         "chat_sessions",
         "user_secrets",
+        "tenant_preferences",
         "workspaces",
         "verification_codes",
         "deletion_jobs",

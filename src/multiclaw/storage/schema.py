@@ -1059,6 +1059,30 @@ Index("ix_deletion_jobs_tenant_id", deletion_jobs.c.tenant_id)
 Index("ix_verification_codes_email_purpose_expires_at", verification_codes.c.email, verification_codes.c.purpose, verification_codes.c.expires_at)
 
 
+tenant_preferences = Table(
+    "tenant_preferences",
+    metadata,
+    Column("tenant_id", UUID_CHAR, primary_key=True),
+    Column("workspace_id", UUID_CHAR, primary_key=True),
+    Column("default_model", String(128), nullable=True),
+    Column("default_planning_mode", String(16), nullable=True),
+    Column("fallback_models_json", PAYLOAD_TEXT, nullable=False),
+    Column("disabled_mcp_servers_json", PAYLOAD_TEXT, nullable=False),
+    Column("disabled_skills_json", PAYLOAD_TEXT, nullable=False),
+    Column("updated_at", BIGINT, nullable=False),
+    CheckConstraint(
+        "default_planning_mode IS NULL OR default_planning_mode IN ('auto', 'always', 'never')",
+        name=conv("ck_tenant_preferences_default_planning_mode_valid"),
+    ),
+    ForeignKeyConstraint(
+        ["tenant_id", "workspace_id"],
+        ["workspaces.tenant_id", "workspaces.id"],
+        ondelete="RESTRICT",
+        onupdate="RESTRICT",
+    ),
+)
+
+
 __all__ = [
     "NAMING_CONVENTION",
     "agent_plan_decisions",
@@ -1075,6 +1099,7 @@ __all__ = [
     "execution_checkpoints",
     "memory_entries",
     "metadata",
+    "tenant_preferences",
     "tool_executions",
     "user_secrets",
     "users",

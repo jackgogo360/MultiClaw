@@ -1,8 +1,19 @@
 import { useState } from "react";
+import { CapabilitiesSettings } from "./CapabilitiesSettings";
 import { DeletionSettings } from "./DeletionSettings";
+import { ModelSettings } from "./ModelSettings";
 import { SecretSettings } from "./SecretSettings";
+import { UsageSettings } from "./UsageSettings";
 
-type SettingsTab = "secrets" | "deletion";
+type SettingsTab = "secrets" | "models" | "capabilities" | "usage" | "deletion";
+
+const TABS: { id: SettingsTab; label: string }[] = [
+  { id: "secrets", label: "Secrets" },
+  { id: "models", label: "Models" },
+  { id: "capabilities", label: "Tools & MCP" },
+  { id: "usage", label: "Usage" },
+  { id: "deletion", label: "Deletion" },
+];
 
 export function SettingsPanel({
   open,
@@ -24,7 +35,7 @@ export function SettingsPanel({
           <div>
             <h2 className="text-lg font-semibold text-foreground">Settings</h2>
             <p className="text-sm text-muted-foreground">
-              Manage secrets and account lifecycle without leaving the current session.
+              Manage secrets, model routing, capabilities, usage, and account lifecycle.
             </p>
           </div>
           <button
@@ -36,30 +47,27 @@ export function SettingsPanel({
         </div>
 
         <div className="flex flex-wrap gap-2 border-b border-border px-5 py-3">
-          <button
-            className={`rounded-full px-3 py-1.5 text-sm ${
-              tab === "secrets"
-                ? "bg-accent text-background"
-                : "border border-border text-muted-foreground hover:border-accent hover:text-accent"
-            }`}
-            onClick={() => setTab("secrets")}
-          >
-            Secrets
-          </button>
-          <button
-            className={`rounded-full px-3 py-1.5 text-sm ${
-              tab === "deletion"
-                ? "bg-accent text-background"
-                : "border border-border text-muted-foreground hover:border-accent hover:text-accent"
-            }`}
-            onClick={() => setTab("deletion")}
-          >
-            Deletion
-          </button>
+          {TABS.map((item) => (
+            <button
+              key={item.id}
+              className={`rounded-full px-3 py-1.5 text-sm ${
+                tab === item.id
+                  ? "bg-accent text-background"
+                  : "border border-border text-muted-foreground hover:border-accent hover:text-accent"
+              }`}
+              onClick={() => setTab(item.id)}
+            >
+              {item.label}
+            </button>
+          ))}
         </div>
 
         <div className="settings-panel__body overflow-y-auto px-5 py-4">
-          {tab === "secrets" ? <SecretSettings /> : <DeletionSettings />}
+          {tab === "secrets" && <SecretSettings />}
+          {tab === "models" && <ModelSettings />}
+          {tab === "capabilities" && <CapabilitiesSettings />}
+          {tab === "usage" && <UsageSettings />}
+          {tab === "deletion" && <DeletionSettings />}
         </div>
       </div>
     </div>
