@@ -250,3 +250,37 @@ def test_cors_credentials_reject_wildcard_origin_configuration():
 
     with pytest.raises(ValueError, match="wildcard"):
         _validate_allowed_origins({"*"})
+
+
+@pytest.mark.parametrize(
+    ("origin", "expected_status"),
+    [
+        ("http://127.0.0.1:15800", 200),
+        ("http://localhost:15800", 200),
+        ("http://127.0.0.1:9999", 403),
+    ],
+)
+def test_default_allowed_origins_include_single_port_15800_and_reject_other_ports(
+    tmp_path,
+    monkeypatch,
+    origin: str,
+    expected_status: int,
+):
+    monkeypatch.setenv("MULTICLAW_DATABASE__DRIVER", "sqlite")
+    monkeypatch.setenv("MULTICLAW_DATABASE__PATH", str(tmp_path / "app.db"))
+    monkeypatch.setenv("MULTICLAW_DATABASE__URL", f"sqlite+aiosqlite:///{tmp_path / 'app.db'}")
+    monkeypatch.setenv("MULTICLAW_AUTH_JWT_SIGNING_KEY", "csrf-jwt-key-material-1234567890")
+    monkeypatch.setenv("MULTICLAW_EMAIL__PROVIDER", "resend")
+    monkeypatch.setenv("MULTICLAW_RESEND__MOCK", "true")
+    _migrate_database(tmp_path)
+    import multiclaw.server as server
+
+    with TestClient(server.app, base_url=origin) as client:
+        response = client.post(
+            "/api/auth/send-code",
+            json={"email": "csrf-port@example.com"},
+            headers={"Origin": origin, "X-CSRF-Token": "abc"},
+            cookies={"csrf_token": "abc"},
+        )
+
+    assert response.status_code == expected_status

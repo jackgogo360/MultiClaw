@@ -31,3 +31,37 @@ class TestWebSearchTool:
         for engine in ["duckduckgo", "bing", "baidu"]:
             builder = WebSearchToolBuilder(engine=engine)
             assert builder.engine == engine
+
+    @pytest.mark.asyncio
+    async def test_web_search_falls_back_when_valid_primary_engine_fails(self, monkeypatch):
+        builder = WebSearchToolBuilder(engine="duckduckgo", fallback_engines=["bing"])
+        invocation = builder.build(builder.validate({"query": "test"}))
+
+        class FailingPrimary:
+            def search(self, query: str, max_results: int = 5) -> dict:
+                del query, max_results
+                return {"engine": "duckduckgo", "results": [], "error": "rate limited"}
+
+        class WorkingFallback:
+            def search(self, query: str, max_results: int = 5) -> dict:
+                del max_results
+                return {
+                    "engine": "bing",
+                    "results": [
+                        {
+                            "position": 1,
+                            "title": f"Result for {query}",
+                            "url": "https://example.com",
+                            "snippet": "Example snippet",
+                        }
+                    ],
+                }
+
+        monkeypatch.setattr(
+            invocation,
+            "_get_engine",
+            lambda name: FailingPrimary() if name == "duckduckgo" else WorkingFallback(),
+        )
+        result = await invocation.execute()
+        assert result.status == "success"
+        assert result.data["engine"] == "bing"

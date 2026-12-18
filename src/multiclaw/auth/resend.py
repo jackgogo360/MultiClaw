@@ -14,6 +14,10 @@ RESEND_API_URL = "https://api.resend.com/emails"
 
 async def send_verification_code(settings: Settings, to_email: str, code: str) -> None:
     resend = settings.resend
+    if not resend.api_key.strip():
+        raise ValueError("Resend email provider api_key is not configured")
+    if not resend.sender_email.strip():
+        raise ValueError("Resend email provider sender_email is not configured")
     async with httpx.AsyncClient(timeout=15) as client:
         resp = await client.post(
             RESEND_API_URL,
