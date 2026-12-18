@@ -96,6 +96,7 @@ class MultiClawAgent(ToolCallAgent):
         planner=None,
         event_router: EventRouter | None = None,
         skill_manager: SkillManager | None = None,
+        knowledge_retriever: Callable[[TenantContext, str, int], Awaitable[list[MemoryEntry]]] | None = None,
     ) -> None:
         super().__init__(
             settings=settings,
@@ -117,6 +118,7 @@ class MultiClawAgent(ToolCallAgent):
             progressive_enabled=settings.memory.progressive_context_enabled,
             response_reserve_tokens=settings.memory.context_response_reserve_tokens,
             l1_ratio=settings.memory.context_l1_ratio,
+            knowledge_retriever=knowledge_retriever,
         )
         self.skill_manager = skill_manager or SkillManager()
         self.tool_batch_executor = ToolBatchExecutor(

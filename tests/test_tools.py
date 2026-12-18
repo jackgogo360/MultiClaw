@@ -296,6 +296,7 @@ class TestToolRegistry:
             "find_dir",
             "glob",
             "grep",
+            "knowledge_search",
             "list_dir",
             "read_file",
             "shell",

@@ -123,8 +123,8 @@ async def test_upgrade_to_durable_plan_head_matches_metadata(tmp_path):
     await asyncio.to_thread(command.upgrade, config, "head")
     database = Database.create(DatabaseSettings(driver="sqlite", url=database_url))
     try:
-        assert ScriptDirectory.from_config(config).get_current_head() == "20261101_0004"
-        assert await _current_revision(database) == "20261101_0004"
+        assert ScriptDirectory.from_config(config).get_current_head() == "20261115_0005"
+        assert await _current_revision(database) == "20261115_0005"
         async with database.connect() as conn:
             tables = await conn.run_sync(lambda sync: set(inspect(sync).get_table_names()))
             columns = await conn.run_sync(lambda sync: inspect(sync).get_columns("agent_runs"))
@@ -140,6 +140,7 @@ async def test_upgrade_to_durable_plan_head_matches_metadata(tmp_path):
     assert tables - {"alembic_version"} == EXPECTED_BASELINE_TABLES | PLAN_TABLES | {
         "agent_jobs", "agent_teams", "agent_team_members", "agent_team_tasks", "agent_team_messages",
         "tenant_preferences",
+        "knowledge_collections", "knowledge_documents", "knowledge_chunks", "permission_rules",
     }
     assert {column["name"] for column in columns} >= {
         "plan_id",
@@ -180,7 +181,7 @@ async def test_upgrade_preserves_legacy_direct_run_with_existing_reference(tmp_p
 
     migrated = Database.create(DatabaseSettings(driver="sqlite", url=database_url))
     try:
-        assert await _current_revision(migrated) == "20261101_0004"
+        assert await _current_revision(migrated) == "20261115_0005"
         async with migrated.connect() as conn:
             binding = (
                 await conn.execute(
@@ -295,7 +296,7 @@ async def test_failed_sqlite_upgrade_restores_state_and_can_retry(
 
     migrated = Database.create(DatabaseSettings(driver="sqlite", url=database_url))
     try:
-        assert await _current_revision(migrated) == "20261101_0004"
+        assert await _current_revision(migrated) == "20261115_0005"
         async with migrated.connect() as conn:
             final_foreign_keys = await conn.scalar(text("PRAGMA foreign_keys"))
             final_tables = await conn.run_sync(
@@ -424,7 +425,7 @@ async def test_sqlite_upgrade_fails_closed_for_divergent_batch_temp_table(tmp_pa
 
     migrated = Database.create(DatabaseSettings(driver="sqlite", url=database_url))
     try:
-        assert await _current_revision(migrated) == "20261101_0004"
+        assert await _current_revision(migrated) == "20261115_0005"
         async with migrated.connect() as conn:
             final_rows = (
                 await conn.execute(text("SELECT * FROM memory_entries ORDER BY id"))

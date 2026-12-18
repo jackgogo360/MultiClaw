@@ -6,6 +6,7 @@ import json
 import logging
 from collections.abc import AsyncIterator, Sequence
 from enum import Enum
+from time import perf_counter
 from typing import TYPE_CHECKING, Protocol, cast
 
 import httpx
@@ -20,6 +21,7 @@ from multiclaw.llm.providers import (
     ProviderAdapter,
     StreamState,
 )
+from multiclaw.observability import increment_metric, observe_metric
 
 if TYPE_CHECKING:
     from multiclaw.config.settings import Settings
@@ -114,6 +116,14 @@ class ModelRouter:
         if not config:
             return None
         adapter_cls = cast(type[ProviderAdapter], config["adapter_cls"])
+        if adapter_cls is AnthropicAdapter:
+            return AnthropicAdapter(
+                api_key="",
+                base_url=str(config["base_url"]),
+                prompt_caching_enabled=bool(
+                    getattr(self._settings.llm, "prompt_caching_enabled", True)
+                ),
+            )
         return adapter_cls(api_key="", base_url=str(config["base_url"]))
 
     def provider_for_model(self, model: str) -> str:
@@ -183,6 +193,7 @@ class ModelRouter:
         max_output_tokens: int | None = None,
         fallback_models: Sequence[str] | None = None,
     ) -> LLMResponse:
+        started = perf_counter()
         candidates = (
             [model]
             if credentials is not None
@@ -191,13 +202,38 @@ class ModelRouter:
         last_error: LLMProviderError | None = None
         for index, candidate_model in enumerate(candidates):
             try:
-                return await self._complete_single(
+                response = await self._complete_single(
                     candidate_model,
                     messages,
                     tools=tools,
                     credentials=credentials,
                     max_output_tokens=max_output_tokens,
                 )
+                duration_ms = (perf_counter() - started) * 1000.0
+                increment_metric(
+                    "multiclaw_llm_requests_total",
+                    labels={"operation": "completion", "status": "succeeded", "error_class": "none"},
+                )
+                observe_metric(
+                    "multiclaw_llm_duration_ms",
+                    duration_ms,
+                    labels={"operation": "completion", "status": "succeeded"},
+                )
+                usage = getattr(response, "usage", None) or {}
+                if isinstance(usage, dict):
+                    if usage.get("input_tokens"):
+                        increment_metric(
+                            "multiclaw_tokens_total",
+                            labels={"operation": "input", "status": "succeeded", "error_class": "none"},
+                            value=int(usage["input_tokens"]),
+                        )
+                    if usage.get("output_tokens"):
+                        increment_metric(
+                            "multiclaw_tokens_total",
+                            labels={"operation": "output", "status": "succeeded", "error_class": "none"},
+                            value=int(usage["output_tokens"]),
+                        )
+                return response
             except LLMProviderError as error:
                 last_error = error
                 if index + 1 < len(candidates):
@@ -208,6 +244,26 @@ class ModelRouter:
                         candidates[index + 1],
                     )
                     continue
+                increment_metric(
+                    "multiclaw_llm_requests_total",
+                    labels={"operation": "completion", "status": "error", "error_class": type(error).__name__[:64]},
+                )
+                observe_metric(
+                    "multiclaw_llm_duration_ms",
+                    (perf_counter() - started) * 1000.0,
+                    labels={"operation": "completion", "status": "error"},
+                )
+                raise
+            except Exception as error:
+                increment_metric(
+                    "multiclaw_llm_requests_total",
+                    labels={"operation": "completion", "status": "error", "error_class": type(error).__name__[:64]},
+                )
+                observe_metric(
+                    "multiclaw_llm_duration_ms",
+                    (perf_counter() - started) * 1000.0,
+                    labels={"operation": "completion", "status": "error"},
+                )
                 raise
         assert last_error is not None
         raise last_error
@@ -293,6 +349,8 @@ class ModelRouter:
         fallback_models: Sequence[str] | None = None,
     ) -> AsyncIterator[dict]:
         """Yield normalized token, reasoning, usage and final tool-call events."""
+        started = perf_counter()
+        ttft_recorded = False
         candidates = (
             [model]
             if credentials is not None
@@ -309,10 +367,50 @@ class ModelRouter:
                     max_output_tokens=max_output_tokens,
                 ):
                     delivered_in_candidate = True
+                    if not ttft_recorded and event.get("type") in {"token", "reasoning", "tool_calls"}:
+                        ttft_recorded = True
+                        observe_metric(
+                            "multiclaw_llm_ttft_ms",
+                            (perf_counter() - started) * 1000.0,
+                            labels={"operation": "stream", "status": "succeeded"},
+                        )
+                    if event.get("type") == "usage":
+                        usage = event.get("usage") or {}
+                        if isinstance(usage, dict):
+                            if usage.get("input_tokens"):
+                                increment_metric(
+                                    "multiclaw_tokens_total",
+                                    labels={"operation": "input", "status": "succeeded", "error_class": "none"},
+                                    value=int(usage["input_tokens"]),
+                                )
+                            if usage.get("output_tokens"):
+                                increment_metric(
+                                    "multiclaw_tokens_total",
+                                    labels={"operation": "output", "status": "succeeded", "error_class": "none"},
+                                    value=int(usage["output_tokens"]),
+                                )
                     yield event
+                increment_metric(
+                    "multiclaw_llm_requests_total",
+                    labels={"operation": "stream", "status": "succeeded", "error_class": "none"},
+                )
+                observe_metric(
+                    "multiclaw_llm_duration_ms",
+                    (perf_counter() - started) * 1000.0,
+                    labels={"operation": "stream", "status": "succeeded"},
+                )
                 return
             except LLMProviderError as error:
                 if delivered_in_candidate or index + 1 >= len(candidates):
+                    increment_metric(
+                        "multiclaw_llm_requests_total",
+                        labels={"operation": "stream", "status": "error", "error_class": type(error).__name__[:64]},
+                    )
+                    observe_metric(
+                        "multiclaw_llm_duration_ms",
+                        (perf_counter() - started) * 1000.0,
+                        labels={"operation": "stream", "status": "error"},
+                    )
                     raise
                 logger.warning(
                     "LLM stream model %r failed before delivery (%s); falling back to %r",
@@ -320,6 +418,17 @@ class ModelRouter:
                     type(error).__name__,
                     candidates[index + 1],
                 )
+            except Exception as error:
+                increment_metric(
+                    "multiclaw_llm_requests_total",
+                    labels={"operation": "stream", "status": "error", "error_class": type(error).__name__[:64]},
+                )
+                observe_metric(
+                    "multiclaw_llm_duration_ms",
+                    (perf_counter() - started) * 1000.0,
+                    labels={"operation": "stream", "status": "error"},
+                )
+                raise
 
     async def _stream_single(
         self,

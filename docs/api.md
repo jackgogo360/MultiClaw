@@ -105,13 +105,16 @@ mock 邮件模式只跳过 provider 调用，不返回验证码，因此适合�
 
 排队请求的状态持久化，服务进程重启后未完成队列显示 interrupted，需用户重新提交。已开始的 run 继续遵循现有检查点恢复规则；非幂等工具结果不确定时仍进入人工处理路径。Token 使用量跨恢复累计；时间上限约束每段活动执行。审批等待不保持运行生产者。
 
-## 审批：`/api/approvals`
+## 审批与权限规则：`/api/approvals`、`/api/permission-rules`
 
 | 方法与路径 | 要求 | 语义 |
 |---|---|---|
 | `GET /api/approvals/{approval_id}` | 会话 | 在当前 tenant/workspace 内读取 approval 状态、version、expiry |
-| `POST /api/approvals/{approval_id}/decision` | 会话 + CSRF | body 为 `approved` 与当前 `version`；以 CAS 决策 |
+| `POST /api/approvals/{approval_id}/decision` | 会话 + CSRF | body 为 `approved`、当前 `version` 与可选 `remember_scope`（`once` / `session` / `workspace`）；以 CAS 决策并在需要时写入允许规则返回 `remembered_rule_id` |
 | `POST /api/approve` | 会话 + CSRF | 兼容别名，body 还包含 `approval_id`；不进入 OpenAPI，新集成不要使用 |
+| `GET /api/permission-rules` | 会话 | 列出当前工作区及可选 `session_id`/`tool_name` 的声明式 `allow` / `deny` / `ask` 权限规则 |
+| `POST /api/permission-rules` | 会话 + CSRF | 创建声明式权限规则（`.git`、`.env*`、工作区边界及 shell 元字符防护不可被规则绕过） |
+| `DELETE /api/permission-rules/{rule_id}` | 会话 + CSRF | 删除当前作用域内的权限规则 |
 
 外租户/不存在的 approval 返回 `404`，已解决或 version 冲突返回 `409`，过期返回 `410`。客户端必须使用最近读取的 version，不能在冲突后盲目重试旧决策。
 
@@ -126,6 +129,8 @@ mock 邮件模式只跳过 provider 调用，不返回验证码，因此适合�
 | `POST /api/plans/{plan_id}/decision` | 提交 approve/reject/revise；成功响应为 SSE |
 | `POST /api/plans/{plan_id}/runs` | 重新执行当前已批准版本；成功响应为 SSE |
 | `GET /api/runs/{run_id}?session_id=...` | 读取当前作用域 run 与步骤尝试状态 |
+| `GET /api/runs/{run_id}/trace?session_id=...` | 读取按时间排序的脱敏 run 追踪时间线（checkpoint/tool/approval/audit）及用量 |
+| `POST /api/runs/{run_id}/fork` | 从 `checkpoint_id`（或最新可分叉 checkpoint）基于不可变历史分叉创建新 run（SSE 流），响应头带 `X-Forked-From-Run-Id` 与 `X-Forked-From-Checkpoint-Id` |
 | `POST /api/runs/{run_id}/cancel` | 持久化取消请求；以 SSE 返回 run 状态 |
 | `POST /api/runs/{run_id}/summary/retry` | 重试等待中的最终总结；成功响应为 SSE |
 
@@ -134,6 +139,24 @@ mock 邮件模式只跳过 provider 调用，不返回验证码，因此适合�
 未知或跨作用域资源统一返回 `404`。版本、CAS 或重复决策冲突返回 `409`；决策冲突响应可包含 `detail.code=plan_decision_conflict` 和最新 Plan。重新运行要求当前版本已批准且没有活动 run；总结重试也需要可重试状态，否则返回 `409`。
 
 控制流可能发送 `data-plan-decision`、`data-plan-revised`、`data-plan-step-status` 和 `data-run-status`。SSE 通知不能替代持久化状态：客户端在刷新、切换会话或处理冲突后应重新 GET。取消请求落库不代表已经结束，也不能撤回外部服务已接受的副作用。完整流程见 [Durable Plans 指南](durable-plans.md)。
+
+## 记忆与知识库：`/api/memories`、`/api/knowledge`
+
+全部接口需要有效登录会话；变更接口需要 CSRF。Agent 同时可通过只读工具 `knowledge_search` 检索集合内容，并在上下文 L2 自动注入匹配片段。
+
+| 方法与路径 | 额外要求 | 语义 |
+|---|---|---|
+| `GET /api/memories` | 无 | 列出工作区长期记忆条目 |
+| `POST /api/memories` | CSRF | 创建长期记忆条目（禁止使用内部系统类型） |
+| `PATCH /api/memories/{memory_id}` | CSRF | 更新长期记忆内容、类型或 metadata |
+| `DELETE /api/memories/{memory_id}` | CSRF | 删除长期记忆条目 |
+| `GET /api/knowledge/collections` | 无 | 列出知识库集合 |
+| `POST /api/knowledge/collections` | CSRF | 创建知识库集合 |
+| `DELETE /api/knowledge/collections/{collection_id}` | CSRF | 删除集合及其文档与切片 |
+| `GET /api/knowledge/collections/{collection_id}/documents` | 无 | 列出集合内已索引文档 |
+| `POST /api/knowledge/collections/{collection_id}/documents` | CSRF | 写入并切片文档（按内容 SHA-256 去重；若配置 embedding 则同时生成向量） |
+| `POST /api/knowledge/collections/{collection_id}/index-workspace` | CSRF | 按 glob 索引当前工作区文本/代码文件（强制跳过 `.git`、`.env*` 与工作区外符号链接） |
+| `POST /api/knowledge/search` | CSRF | 混合检索（中英文分词 BM25 + 可选余弦向量 RRF 融合） |
 
 ## 协作接口
 
@@ -178,7 +201,7 @@ API 从不返回 plaintext。keyring 不可用时写入/测试返回 `503`；不
 | `GET /api/preferences` | 无 | 返回当前租户工作区偏好（`default_model`、`default_planning_mode`、`fallback_models`、`disabled_mcp_servers`、`disabled_skills`） |
 | `PUT /api/preferences` | CSRF | 更新上述偏好；未知 `default_model` 或 `fallback_models` 返回 `422` |
 | `GET /api/runtime/capabilities` | 无 | 返回 Skills 列表、MCP 服务器状态与启用状态，以及脱敏沙箱 readiness 摘要 |
-| `GET /api/usage/summary` | 无 | 返回今日配额占用、累计 run/Token/估算费用及 `by_model` 分模型统计 |
+| `GET /api/usage/summary` | 无 | 返回今日配额占用、累计 run/Token/估算费用、`cache_read_tokens`、`cache_write_tokens`、`cache_hit_rate` 及 `by_model` 分模型统计 |
 
 ## 账号删除：`/api/account/deletion`
 
@@ -190,12 +213,13 @@ API 从不返回 plaintext。keyring 不可用时写入/测试返回 `503`；不
 
 存在活动 run 时请求删除返回 `409`，detail 为含 `code=ACTIVE_RUNS` 的对象。恢复窗口过期返回 `410`。recovery token 只授权当前 job 的状态与恢复路由，不是普通 API 会话。
 
-## 健康检查：`/api/health`
+## 健康检查与指标：`/api/health`、`/metrics`
 
 | 方法与路径 | 认证 | 语义 |
 |---|---|---|
 | `GET /api/health/live` | 公开 | `200 {"status":"live"}`；仅证明进程可响应 |
 | `GET /api/health/ready` | 公开 | 全部门禁通过时 `200`，否则 `503`；返回 `ready`、`status`、`checks_failed` |
+| `GET /metrics` | 回环或 Bearer token | Prometheus 文本 exposition（LLM 请求/耗时/TTFT/Token 与工具耗时指标）；`observability.prometheus_enabled=false` 时禁用 |
 
 readiness 验证数据库连接/版本、Alembic revision、schema 完整性、默认工作区关系、工作区权限和 keyring；MySQL 还检查 UTC、READ-COMMITTED、InnoDB 与字符集。负载均衡器应以 ready 为放量门禁，不能仅使用 live。
 

@@ -52,6 +52,19 @@ test("authenticated chat, model/planning selection, settings tabs, and plan card
   await settingsDialog.getByRole("button", { name: "Tools & MCP" }).click();
   await expect(settingsDialog.getByText("Sandbox Status")).toBeVisible();
 
+  await settingsDialog.getByRole("button", { name: "Memory & RAG" }).click();
+  await expect(settingsDialog.getByRole("heading", { name: "Long-Term Memories" })).toBeVisible();
+  await settingsDialog.getByLabel("Memory content").fill("Always run pytest before commit");
+  await settingsDialog.getByRole("button", { name: "Add Memory" }).click();
+  await expect(settingsDialog.getByText("Always run pytest before commit")).toBeVisible();
+
+  await settingsDialog.getByRole("button", { name: "Permissions" }).click();
+  await expect(
+    settingsDialog.getByRole("heading", { name: "Declarative Permission Rules" })
+  ).toBeVisible();
+  await settingsDialog.getByRole("button", { name: "Add Rule" }).click();
+  await expect(settingsDialog.getByText("Added allow rule for shell.")).toBeVisible();
+
   await settingsDialog.getByRole("button", { name: "Usage" }).click();
   await expect(settingsDialog.getByText("Usage by Model")).toBeVisible();
   await expect(
@@ -60,7 +73,18 @@ test("authenticated chat, model/planning selection, settings tabs, and plan card
 
   await settingsDialog.getByRole("button", { name: "Close" }).click();
 
-  // 5. Switch planning mode to Always -> generate PlanCard -> Approve plan
+  // 5. Open Tasks panel (if collapsed), select latest run, and inspect run trace timeline
+  const tasksPanel = page.getByRole("region", { name: "Tasks panel" });
+  const tasksToggle = tasksPanel.getByRole("button", { name: /^Tasks/ });
+  await expect(tasksToggle).toBeVisible();
+  if ((await tasksToggle.getAttribute("aria-expanded")) !== "true") {
+    await tasksToggle.click();
+  }
+  await tasksPanel.locator("button").filter({ hasText: /Completed|Running|Pending/ }).first().click();
+  await page.getByRole("button", { name: "Inspect Trace" }).click();
+  await expect(page.getByLabel("Run trace timeline")).toBeVisible();
+
+  // 6. Switch planning mode to Always -> generate PlanCard -> Approve plan
   await planningSelect.selectOption("always");
   await composerInput.fill("Run planned verification");
   await page.getByRole("button", { name: "Send" }).click();

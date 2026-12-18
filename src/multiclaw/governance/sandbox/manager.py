@@ -33,7 +33,9 @@ from multiclaw.governance.sandbox.models import (
     SandboxedLaunchSpec,
     _is_secret_env_key,
 )
+from multiclaw.governance.sandbox.container import ContainerSandboxBackend
 from multiclaw.governance.sandbox.nsjail import NsJailBackend
+from multiclaw.governance.sandbox.proxy import AllowlistEgressProxy
 from multiclaw.governance.sandbox.runner import SandboxProcessRunner
 from multiclaw.governance.sandbox.seatbelt import SeatbeltBackend
 
@@ -127,6 +129,17 @@ class SandboxManager(SandboxController):
         self._readiness_snapshot: SandboxReadiness | None = None
         self._initialized = False
         self._probed = False
+        self._egress_proxy: AllowlistEgressProxy | None = None
+
+        if settings.network_mode == "allowlist":
+            self._egress_proxy = AllowlistEgressProxy(
+                allowed_domains=settings.allowed_egress_domains,
+                audit_callback=self._on_egress_audit,
+            )
+            if isinstance(self._backend, ContainerSandboxBackend):
+                self._backend._proxy_url_provider = (
+                    lambda: self._egress_proxy.proxy_url if self._egress_proxy is not None else None
+                )
 
         if self.mode == "host_unsafe_dev_only":
             if not debug:
@@ -148,6 +161,10 @@ class SandboxManager(SandboxController):
                 )
             )
 
+    def _on_egress_audit(self, event_data: dict[str, object]) -> None:
+        if self._event_bus is not None:
+            self._buffer_event(Event(type="sandbox.egress_audit", data=dict(event_data)))
+
     @classmethod
     def create(
         cls,
@@ -166,6 +183,9 @@ class SandboxManager(SandboxController):
         elif resolved_platform.startswith("darwin"):
             resolved_platform = "Darwin"
 
+        linux_settings = getattr(settings, "linux", None)
+        linux_backend_pref = getattr(linux_settings, "backend", "auto")
+
         if settings.mode == "host_unsafe_dev_only":
             backend: SandboxBackend = HostUnsafeBackend()
             backend_name = "host-unsafe-dev-only"
@@ -176,8 +196,16 @@ class SandboxManager(SandboxController):
             backend = SeatbeltBackend()
             backend_name = backend.name
         elif resolved_platform == "Linux":
-            backend = NsJailBackend()
-            backend_name = backend.name
+            if linux_backend_pref == "container":
+                backend = ContainerSandboxBackend(
+                    binary=getattr(linux_settings, "container_binary", "docker"),
+                    image=getattr(linux_settings, "container_image", "python:3.12-slim"),
+                    network_mode=settings.network_mode,
+                )
+                backend_name = backend.name
+            else:
+                backend = NsJailBackend()
+                backend_name = backend.name
         else:
             reason = f"unsupported sandbox platform {resolved_platform!r}"
             backend = _UnavailableBackend(reason=reason)
@@ -215,6 +243,9 @@ class SandboxManager(SandboxController):
                 raise RuntimeError("sandbox readiness has already been finalized before initialize")
 
             self._initialized = True
+            if self._egress_proxy is not None:
+                self._egress_proxy.start_in_background()
+
             if self.mode != "auto":
                 return
 
@@ -232,9 +263,29 @@ class SandboxManager(SandboxController):
                 return
 
             self._probed = True
-            self._probe = self._sanitize_probe_result(
-                self._backend.probe(self._workspace_root, self._policies)
-            )
+            raw_probe = self._backend.probe(self._workspace_root, self._policies)
+            linux_settings = getattr(self._settings, "linux", None)
+            if (
+                not raw_probe.available
+                and self._platform_name == "Linux"
+                and getattr(linux_settings, "backend", "auto") == "auto"
+                and self._backend_name == "nsjail"
+            ):
+                container_candidate = ContainerSandboxBackend(
+                    binary=getattr(linux_settings, "container_binary", "docker"),
+                    image=getattr(linux_settings, "container_image", "python:3.12-slim"),
+                    network_mode=self._settings.network_mode,
+                    proxy_url_provider=(
+                        (lambda: self._egress_proxy.proxy_url) if self._egress_proxy is not None else None
+                    ),
+                )
+                container_probe = container_candidate.probe(self._workspace_root, self._policies)
+                if container_probe.available:
+                    self._backend = container_candidate
+                    self._backend_name = container_candidate.name
+                    raw_probe = container_probe
+
+            self._probe = self._sanitize_probe_result(raw_probe)
             self._profile_readiness = self._profiles_from_probe(self._probe)
             if not self._probe.available or not all(
                 self._probe.capabilities.get(name, False) for name in _CODE_CAPABILITIES
@@ -300,6 +351,19 @@ class SandboxManager(SandboxController):
                     "env": {
                         **dict(environment.env),
                         "PATH": self._controlled_mcp_path(effective_policy.runtime_read_only_paths),
+                    }
+                }
+            )
+        if self._egress_proxy is not None and self._egress_proxy.proxy_url:
+            proxy_url = self._egress_proxy.proxy_url
+            environment = environment.model_copy(
+                update={
+                    "env": {
+                        **dict(environment.env),
+                        "HTTP_PROXY": proxy_url,
+                        "HTTPS_PROXY": proxy_url,
+                        "http_proxy": proxy_url,
+                        "https_proxy": proxy_url,
                     }
                 }
             )
@@ -510,6 +574,8 @@ class SandboxManager(SandboxController):
             return events
 
     def close(self) -> None:
+        if self._egress_proxy is not None:
+            self._egress_proxy.stop_sync()
         if not self._manager_root.exists():
             return
         children = tuple(self._manager_root.iterdir())

@@ -74,7 +74,10 @@ export interface ApprovalRecord {
   version: number;
   expires_at: number;
   resolved_at: number | null;
+  remembered_rule_id?: string | null;
 }
+
+export type RememberScope = "once" | "session" | "workspace";
 
 export interface PendingApprovalRecord extends ApprovalRecord {
   tool_call_id: string;
@@ -350,9 +353,45 @@ export const runApi = {
   queue: (sessionId: string, message: string) => request<{ queue_id: string; status: string }>(`/sessions/${encodeURIComponent(sessionId)}/queue`, { method: "POST", body: JSON.stringify({ message }) }),
   queued: (sessionId: string) => request<QueuedTask[]>(`/sessions/${encodeURIComponent(sessionId)}/queue`),
   get: (sessionId: string, runId: string) => request<Record<string, unknown>>(`/runs/${runId}?session_id=${encodeURIComponent(sessionId)}`),
+  trace: (runId: string, sessionId: string) =>
+    request<RunTraceResponse>(`/runs/${encodeURIComponent(runId)}/trace?session_id=${encodeURIComponent(sessionId)}`),
+  fork: (runId: string, sessionId: string, options?: { checkpoint_id?: string; override_message?: string }) =>
+    streamMutation(`/runs/${encodeURIComponent(runId)}/fork`, {
+      session_id: sessionId,
+      ...(options?.checkpoint_id ? { checkpoint_id: options.checkpoint_id } : {}),
+      ...(options?.override_message ? { override_message: options.override_message } : {}),
+    }),
   cancel: (runId: string, sessionId: string) => streamMutation(`/runs/${runId}/cancel`, { session_id: sessionId }),
   retrySummary: (runId: string, sessionId: string) => streamMutation(`/runs/${runId}/summary/retry`, { session_id: sessionId }),
 };
+
+export interface RunTraceEvent {
+  kind: "checkpoint" | "tool_execution" | "approval" | "audit" | string;
+  item_id: string;
+  occurred_at_ms: number;
+  phase?: string;
+  seq?: number;
+  forkable?: boolean;
+  tool_name?: string;
+  status?: string;
+  summary?: string;
+  detail?: string;
+  event_type?: string;
+  payload?: Record<string, unknown>;
+}
+
+export interface RunTraceResponse {
+  run: {
+    run_id: string;
+    session_id: string;
+    status: string;
+    created_at: number;
+    updated_at: number;
+    finished_at: number | null;
+  };
+  usage: RunUsage | null;
+  timeline: RunTraceEvent[];
+}
 
 export interface TaskRun {
   run_id: string;
@@ -367,6 +406,8 @@ export interface RunUsage {
   input_tokens?: number;
   output_tokens?: number;
   total_tokens?: number;
+  cache_read_tokens?: number;
+  cache_write_tokens?: number;
   model_calls?: number;
   estimated?: boolean;
   estimated_cost?: number | null;
@@ -409,10 +450,15 @@ export const accountApi = {
 export const approveApi = {
   getApproval: (approvalId: string) =>
     request<ApprovalRecord>(`/approvals/${approvalId}`, { method: "GET", csrf: false }),
-  submit: (approvalId: string, approved: boolean, version: number) =>
+  submit: (
+    approvalId: string,
+    approved: boolean,
+    version: number,
+    rememberScope: RememberScope = "once"
+  ) =>
     request<ApprovalRecord>(`/approvals/${approvalId}/decision`, {
       method: "POST",
-      body: JSON.stringify({ approved, version }),
+      body: JSON.stringify({ approved, version, remember_scope: rememberScope }),
     }),
 };
 
@@ -481,6 +527,9 @@ export interface ModelUsageStats {
   total_tokens: number;
   model_calls: number;
   estimated_cost?: number;
+  cache_read_tokens?: number;
+  cache_write_tokens?: number;
+  cache_hit_rate?: number;
 }
 
 export interface UsageSummary {
@@ -495,6 +544,9 @@ export interface UsageSummary {
     model_calls: number;
     estimated_cost: number | null;
     cost_complete: boolean;
+    cache_read_tokens?: number;
+    cache_write_tokens?: number;
+    cache_hit_rate?: number;
   };
   by_model: Record<string, ModelUsageStats>;
 }
@@ -518,4 +570,123 @@ export const runtimeApi = {
 
 export const usageApi = {
   summary: () => request<UsageSummary>("/usage/summary"),
+};
+
+export interface MemoryItem {
+  id: string;
+  content: string;
+  type: string;
+  role: string;
+  created_at: number;
+  metadata: Record<string, unknown>;
+}
+
+export const memoryApi = {
+  list: (limit = 100) => request<{ memories: MemoryItem[] }>(`/memories?limit=${limit}`),
+  create: (body: { content: string; type?: string; metadata?: Record<string, unknown> }) =>
+    request<MemoryItem>("/memories", { method: "POST", body: JSON.stringify(body) }),
+  update: (memoryId: string, body: { content?: string; type?: string; metadata?: Record<string, unknown> }) =>
+    request<MemoryItem>(`/memories/${encodeURIComponent(memoryId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  delete: (memoryId: string) =>
+    request<{ deleted: boolean; id: string }>(`/memories/${encodeURIComponent(memoryId)}`, {
+      method: "DELETE",
+    }),
+};
+
+export interface KnowledgeCollection {
+  id: string;
+  collection_id: string;
+  name: string;
+  description: string;
+  source_type: string;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface KnowledgeDocument {
+  id: string;
+  document_id: string;
+  collection_id: string;
+  title: string;
+  source_path: string | null;
+  content_hash: string;
+  chunk_count: number;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface KnowledgeSearchHit {
+  chunk_id: string;
+  document_id: string;
+  collection_id: string;
+  document_title: string;
+  source_path: string | null;
+  chunk_index: number;
+  content: string;
+  score: number;
+  bm25_score: number;
+  vector_score: number | null;
+}
+
+export const knowledgeApi = {
+  listCollections: () => request<{ collections: KnowledgeCollection[] }>("/knowledge/collections"),
+  createCollection: (body: { name: string; description?: string; source_type?: "text" | "file" | "workspace" }) =>
+    request<KnowledgeCollection>("/knowledge/collections", { method: "POST", body: JSON.stringify(body) }),
+  deleteCollection: (collectionId: string) =>
+    request<{ deleted: boolean; id: string }>(`/knowledge/collections/${encodeURIComponent(collectionId)}`, {
+      method: "DELETE",
+    }),
+  listDocuments: (collectionId: string) =>
+    request<{ documents: KnowledgeDocument[] }>(`/knowledge/collections/${encodeURIComponent(collectionId)}/documents`),
+  upsertDocument: (collectionId: string, body: { title: string; content: string; source_path?: string }) =>
+    request<KnowledgeDocument>(`/knowledge/collections/${encodeURIComponent(collectionId)}/documents`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  indexWorkspace: (collectionId: string, globs?: string[]) =>
+    request<{ indexed_files: number; documents: KnowledgeDocument[] }>(
+      `/knowledge/collections/${encodeURIComponent(collectionId)}/index-workspace`,
+      { method: "POST", body: JSON.stringify(globs ? { globs } : {}) }
+    ),
+  search: (body: { query: string; collection_id?: string; top_k?: number }) =>
+    request<{ hits: KnowledgeSearchHit[] }>("/knowledge/search", { method: "POST", body: JSON.stringify(body) }),
+};
+
+export interface PermissionRule {
+  rule_id: string;
+  session_id: string | null;
+  scope: "session" | "workspace";
+  tool_name: string;
+  pattern: Record<string, unknown>;
+  effect: "allow" | "deny" | "ask";
+  priority: number;
+  created_at: number;
+}
+
+export const permissionRuleApi = {
+  list: (params?: { tool_name?: string; session_id?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.tool_name) qs.set("tool_name", params.tool_name);
+    if (params?.session_id) qs.set("session_id", params.session_id);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return request<{ rules: PermissionRule[] }>(`/permission-rules${suffix}`);
+  },
+  create: (body: {
+    tool_name: string;
+    pattern: Record<string, unknown>;
+    effect: "allow" | "deny" | "ask";
+    priority?: number;
+    session_id?: string | null;
+  }) =>
+    request<PermissionRule>("/permission-rules", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  delete: (ruleId: string) =>
+    request<{ deleted: boolean; rule_id: string }>(`/permission-rules/${encodeURIComponent(ruleId)}`, {
+      method: "DELETE",
+    }),
 };

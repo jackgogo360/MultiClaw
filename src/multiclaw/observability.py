@@ -2,14 +2,19 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+import time
 
 from multiclaw.security.redaction import redact_trace_attributes
 
 
 class InvalidMetricLabelError(ValueError):
     pass
+
+
+def _escape_prom_label(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("\n", "\\n").replace('"', '\\"')
 
 
 @dataclass(slots=True)
@@ -38,12 +43,27 @@ class OperationalMetrics:
     )
 
     counters: dict[tuple[str, tuple[tuple[str, str], ...]], int] = field(default_factory=dict)
+    summaries: dict[tuple[str, tuple[tuple[str, str], ...]], dict[str, float]] = field(
+        default_factory=dict
+    )
 
     def increment(self, name: str, *, labels: Mapping[str, object] | None = None, value: int = 1) -> int:
         normalized = self._normalize_labels(labels or {})
         key = (name, tuple(sorted(normalized.items())))
         self.counters[key] = self.counters.get(key, 0) + value
         return self.counters[key]
+
+    def observe(self, name: str, value: float, *, labels: Mapping[str, object] | None = None) -> None:
+        normalized = self._normalize_labels(labels or {})
+        key = (name, tuple(sorted(normalized.items())))
+        bucket = self.summaries.get(key)
+        if bucket is None:
+            self.summaries[key] = {"count": 1.0, "sum": float(value), "max": float(value)}
+        else:
+            bucket["count"] += 1.0
+            bucket["sum"] += float(value)
+            if float(value) > bucket["max"]:
+                bucket["max"] = float(value)
 
     def _normalize_labels(self, labels: Mapping[str, object]) -> dict[str, str]:
         normalized: dict[str, str] = {}
@@ -55,14 +75,56 @@ class OperationalMetrics:
 
     def clear(self) -> None:
         self.counters.clear()
+        self.summaries.clear()
+
+
+def render_prometheus(metrics: OperationalMetrics) -> str:
+    """Render counters and duration summaries in Prometheus text exposition format."""
+    lines: list[str] = []
+    seen_types: set[str] = set()
+
+    for (name, label_items), value in sorted(metrics.counters.items()):
+        if name not in seen_types:
+            lines.append(f"# TYPE {name} counter")
+            seen_types.add(name)
+        label_str = ",".join(
+            f'{k}="{_escape_prom_label(v)}"' for k, v in label_items
+        )
+        metric_expr = f"{name}{{{label_str}}}" if label_str else name
+        lines.append(f"{metric_expr} {value}")
+
+    for (name, label_items), stats in sorted(metrics.summaries.items()):
+        if name not in seen_types:
+            lines.append(f"# TYPE {name} summary")
+            seen_types.add(name)
+        label_str = ",".join(
+            f'{k}="{_escape_prom_label(v)}"' for k, v in label_items
+        )
+        suffix_labels = f"{{{label_str}}}" if label_str else ""
+        lines.append(f"{name}_count{suffix_labels} {int(stats['count'])}")
+        lines.append(f"{name}_sum{suffix_labels} {stats['sum']:g}")
+        lines.append(f"{name}_max{suffix_labels} {stats['max']:g}")
+
+    return ("\n".join(lines) + "\n") if lines else ""
 
 
 @dataclass(slots=True)
 class TraceEventSink:
     events: list[tuple[str, dict[str, object]]] = field(default_factory=list)
+    otlp_endpoint: str = ""
+    service_name: str = "multiclaw"
+    exporter: Callable[[str, dict[str, object]], None] | None = None
 
     def record(self, name: str, attributes: Mapping[str, object]) -> None:
-        self.events.append((name, sanitize_trace_attributes(attributes)))
+        sanitized = sanitize_trace_attributes(attributes)
+        self.events.append((name, sanitized))
+        if self.exporter is not None:
+            try:
+                export_attrs = dict(sanitized)
+                export_attrs.setdefault("timestamp_ms", int(time.time() * 1000))
+                self.exporter(name, export_attrs)
+            except Exception:  # noqa: BLE001 - trace export must never fail caller operations
+                pass
 
     def clear(self) -> None:
         self.events.clear()
@@ -99,6 +161,10 @@ def current_trace_sink() -> TraceEventSink:
 
 def increment_metric(name: str, *, labels: Mapping[str, object] | None = None, value: int = 1) -> int:
     return current_metrics().increment(name, labels=labels, value=value)
+
+
+def observe_metric(name: str, value: float, *, labels: Mapping[str, object] | None = None) -> None:
+    current_metrics().observe(name, value, labels=labels)
 
 
 def record_trace_event(name: str, *, attributes: Mapping[str, object]) -> None:
