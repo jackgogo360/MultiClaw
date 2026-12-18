@@ -65,6 +65,11 @@ jobs:
       - run: npm ci
         working-directory: frontend
 
+      - name: Grant MySQL test schema privileges
+        if: matrix.backend == 'mysql'
+        run: |
+          uv run python -c "import pymysql; conn = pymysql.connect(host='127.0.0.1', port=3306, user='root', password='root_test'); cur = conn.cursor(); cur.execute(\"GRANT ALL PRIVILEGES ON *.* TO 'multiclaw'@'%'\"); cur.execute('FLUSH PRIVILEGES'); conn.close()"
+
       - run: uv run multiclaw db upgrade
 
       - run: uv run multiclaw db check
