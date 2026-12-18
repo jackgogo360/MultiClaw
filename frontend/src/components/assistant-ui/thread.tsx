@@ -1,4 +1,4 @@
-import { type ReactNode, useMemo } from "react";
+import { type ReactNode, useMemo, useSyncExternalStore } from "react";
 import {
   ThreadPrimitive,
   ComposerPrimitive,
@@ -7,9 +7,10 @@ import {
   useAuiState,
   makeAssistantDataUI,
 } from "@assistant-ui/react";
-import type { PlanReference } from "@/lib/api";
+import type { PlanReference, PlanningMode } from "@/lib/api";
 import { runApi } from "@/lib/api";
 import { chatStore } from "@/lib/chat-store";
+import { preferencesStore } from "@/lib/preferences-store";
 import { PlanCard } from "@/components/plan/PlanCard";
 import { MarkdownTextPrimitive } from "@assistant-ui/react-markdown";
 import remarkGfm from "remark-gfm";
@@ -190,6 +191,56 @@ function SendButton({ requestState }: { requestState: "idle" | "sending" | "stre
   );
 }
 
+function ComposerControls() {
+  const prefs = useSyncExternalStore(
+    preferencesStore.subscribe,
+    preferencesStore.getSnapshot,
+    preferencesStore.getSnapshot
+  );
+  const activeModel = prefs.selectedModel ?? prefs.defaultModel;
+  const activePlanning =
+    prefs.planningMode ?? prefs.preferences?.default_planning_mode ?? "auto";
+
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {prefs.models.length > 0 && (
+        <select
+          aria-label="Model"
+          value={activeModel}
+          onChange={(event) => {
+            const next = event.target.value;
+            preferencesStore.setSelectedModel(
+              next === prefs.defaultModel ? null : next
+            );
+          }}
+          className="rounded-lg border border-border bg-input px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-accent"
+        >
+          {prefs.models.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.id}
+              {item.available ? "" : " (needs key)"}
+            </option>
+          ))}
+        </select>
+      )}
+      <select
+        aria-label="Planning mode"
+        value={activePlanning}
+        onChange={(event) => {
+          const next = event.target.value as PlanningMode;
+          const savedDefault = prefs.preferences?.default_planning_mode ?? "auto";
+          preferencesStore.setPlanningMode(next === savedDefault ? null : next);
+        }}
+        className="rounded-lg border border-border bg-input px-2.5 py-1.5 text-xs text-muted-foreground outline-none focus:border-accent focus:text-foreground"
+      >
+        <option value="auto">Plan: Auto</option>
+        <option value="always">Plan: Always</option>
+        <option value="never">Plan: Direct</option>
+      </select>
+    </div>
+  );
+}
+
 export function Thread({
   chatError,
   requestState,
@@ -270,8 +321,8 @@ export function Thread({
           className="w-full resize-none rounded-xl border border-border bg-input px-4 py-3 text-foreground placeholder:text-muted-foreground outline-none focus:border-accent transition-colors"
           rows={1}
         />
-        <div className="flex items-center justify-between mt-3">
-          <div className="flex items-center gap-2" />
+        <div className="flex items-center justify-between gap-2 mt-3">
+          <ComposerControls />
           <div className="flex items-center gap-2">
             <ComposerPrimitive.Cancel onClick={() => {
               const run = chatStore.getActiveRun();

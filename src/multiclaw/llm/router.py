@@ -4,7 +4,7 @@ import asyncio
 import inspect
 import json
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from enum import Enum
 from typing import TYPE_CHECKING, Protocol, cast
 
@@ -116,6 +116,25 @@ class ModelRouter:
         adapter_cls = cast(type[ProviderAdapter], config["adapter_cls"])
         return adapter_cls(api_key="", base_url=str(config["base_url"]))
 
+    def provider_for_model(self, model: str) -> str:
+        return self._provider_for_model(model)
+
+    def _candidate_models(
+        self,
+        model: str,
+        fallback_models: Sequence[str] | None = None,
+    ) -> list[str]:
+        configured = (
+            fallback_models
+            if fallback_models is not None
+            else getattr(self._settings.llm, "fallback_models", ())
+        )
+        candidates = [model]
+        for candidate in configured:
+            if isinstance(candidate, str) and candidate and candidate not in candidates:
+                candidates.append(candidate)
+        return candidates
+
     def _provider_for_model(self, model: str) -> str:
         # Explicit mappings are authoritative, including unknown provider names.
         if model in self._model_provider:
@@ -159,6 +178,45 @@ class ModelRouter:
         self,
         model: str,
         messages: list[dict],
+        tools: list[dict] | None = None,
+        credentials: ResolvedCredentials | None = None,
+        max_output_tokens: int | None = None,
+        fallback_models: Sequence[str] | None = None,
+    ) -> LLMResponse:
+        candidates = (
+            [model]
+            if credentials is not None
+            else self._candidate_models(model, fallback_models)
+        )
+        last_error: LLMProviderError | None = None
+        for index, candidate_model in enumerate(candidates):
+            try:
+                return await self._complete_single(
+                    candidate_model,
+                    messages,
+                    tools=tools,
+                    credentials=credentials,
+                    max_output_tokens=max_output_tokens,
+                )
+            except LLMProviderError as error:
+                last_error = error
+                if index + 1 < len(candidates):
+                    logger.warning(
+                        "LLM model %r failed (%s); falling back to %r",
+                        candidate_model,
+                        type(error).__name__,
+                        candidates[index + 1],
+                    )
+                    continue
+                raise
+        assert last_error is not None
+        raise last_error
+
+    async def _complete_single(
+        self,
+        model: str,
+        messages: list[dict],
+        *,
         tools: list[dict] | None = None,
         credentials: ResolvedCredentials | None = None,
         max_output_tokens: int | None = None,
@@ -232,8 +290,46 @@ class ModelRouter:
         tools: list[dict] | None = None,
         credentials: ResolvedCredentials | None = None,
         max_output_tokens: int | None = None,
+        fallback_models: Sequence[str] | None = None,
     ) -> AsyncIterator[dict]:
         """Yield normalized token, reasoning, usage and final tool-call events."""
+        candidates = (
+            [model]
+            if credentials is not None
+            else self._candidate_models(model, fallback_models)
+        )
+        for index, candidate_model in enumerate(candidates):
+            delivered_in_candidate = False
+            try:
+                async for event in self._stream_single(
+                    candidate_model,
+                    messages,
+                    tools=tools,
+                    credentials=credentials,
+                    max_output_tokens=max_output_tokens,
+                ):
+                    delivered_in_candidate = True
+                    yield event
+                return
+            except LLMProviderError as error:
+                if delivered_in_candidate or index + 1 >= len(candidates):
+                    raise
+                logger.warning(
+                    "LLM stream model %r failed before delivery (%s); falling back to %r",
+                    candidate_model,
+                    type(error).__name__,
+                    candidates[index + 1],
+                )
+
+    async def _stream_single(
+        self,
+        model: str,
+        messages: list[dict],
+        *,
+        tools: list[dict] | None = None,
+        credentials: ResolvedCredentials | None = None,
+        max_output_tokens: int | None = None,
+    ) -> AsyncIterator[dict]:
         resolved = credentials
         delivered = False
         try:

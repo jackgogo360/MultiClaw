@@ -415,3 +415,107 @@ export const approveApi = {
       body: JSON.stringify({ approved, version }),
     }),
 };
+
+export type PlanningMode = "auto" | "always" | "never";
+
+export interface ModelInfo {
+  id: string;
+  provider: string;
+  capability_tags: string[];
+  available: boolean;
+  is_default: boolean;
+}
+
+export interface ModelsResponse {
+  default_model: string;
+  models: ModelInfo[];
+}
+
+export interface UserPreferences {
+  default_model: string | null;
+  default_planning_mode: PlanningMode | null;
+  fallback_models: string[];
+  disabled_mcp_servers: string[];
+  disabled_skills: string[];
+  updated_at: number;
+}
+
+export interface PreferencesUpdateInput {
+  default_model: string | null;
+  default_planning_mode: PlanningMode | null;
+  fallback_models: string[];
+  disabled_mcp_servers: string[];
+  disabled_skills: string[];
+}
+
+export interface SkillCapability {
+  name: string;
+  description: string;
+  enabled: boolean;
+}
+
+export interface McpServerCapability {
+  name: string;
+  status: string;
+  tool_count: number;
+  enabled: boolean;
+}
+
+export interface SandboxCapability {
+  ready: boolean;
+  mode: string;
+  backend_name: string;
+  profiles: Record<string, boolean>;
+  reason: string;
+}
+
+export interface RuntimeCapabilities {
+  skills: SkillCapability[];
+  mcp_servers: McpServerCapability[];
+  sandbox: SandboxCapability | null;
+}
+
+export interface ModelUsageStats {
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  model_calls: number;
+  estimated_cost?: number;
+}
+
+export interface UsageSummary {
+  date: string;
+  daily_tokens: number;
+  daily_limit: number;
+  totals: {
+    runs: number;
+    input_tokens: number;
+    output_tokens: number;
+    total_tokens: number;
+    model_calls: number;
+    estimated_cost: number | null;
+    cost_complete: boolean;
+  };
+  by_model: Record<string, ModelUsageStats>;
+}
+
+export const modelsApi = {
+  list: () => request<ModelsResponse>("/models"),
+};
+
+export const preferencesApi = {
+  get: () => request<UserPreferences>("/preferences"),
+  update: (body: PreferencesUpdateInput) =>
+    request<UserPreferences>("/preferences", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+};
+
+export const runtimeApi = {
+  capabilities: () => request<RuntimeCapabilities>("/runtime/capabilities"),
+};
+
+export const usageApi = {
+  summary: () => request<UsageSummary>("/usage/summary"),
+};

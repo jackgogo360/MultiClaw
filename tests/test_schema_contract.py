@@ -31,6 +31,7 @@ EXPECTED_TABLES = {
     "execution_checkpoints",
     "memory_entries",
     "tool_executions",
+    "tenant_preferences",
     "user_secrets",
     "users",
     "verification_codes",

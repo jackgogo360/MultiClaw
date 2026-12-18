@@ -125,6 +125,7 @@ JSON 合约：
 |---|---|---|---|
 | `llm.default_provider` | `MULTICLAW_LLM__DEFAULT_PROVIDER` | string / `openai` | 普通；必须对应 providers 或租户 Secret provider |
 | `llm.default_model` | `MULTICLAW_LLM__DEFAULT_MODEL` | string / `gpt-4o` | 普通 |
+| `llm.fallback_models` | `MULTICLAW_LLM__FALLBACK_MODELS` | string[] / `[]` | 普通；主模型在未向调用方交付响应事件前失败时按顺序回退的模型列表 |
 | `llm.providers` | `MULTICLAW_LLM__PROVIDERS` | map<string,map<string,string>> / `{}` | `base_url` 部署相关，`api_key` 敏感；整个映射可用 JSON |
 | `llm.capability_tags` | `MULTICLAW_LLM__CAPABILITY_TAGS` | map<string,string[]> / `{}` | 普通；声明模型能力标签 |
 | `llm.model_providers` | `MULTICLAW_LLM__MODEL_PROVIDERS` | map<string,string> / `{}` | 明确绑定模型与 provider；未绑定模型使用 default_provider |
