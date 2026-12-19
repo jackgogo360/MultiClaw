@@ -203,6 +203,22 @@ API 从不返回 plaintext。keyring 不可用时写入/测试返回 `503`；不
 | `GET /api/runtime/capabilities` | 无 | 返回 Skills 列表、MCP 服务器状态与启用状态，以及脱敏沙箱 readiness 摘要 |
 | `GET /api/usage/summary` | 无 | 返回今日配额占用、累计 run/Token/估算费用、`cache_read_tokens`、`cache_write_tokens`、`cache_hit_rate` 及 `by_model` 分模型统计 |
 
+## 自动化、Webhook 与通知渠道
+
+管理接口使用会话 Cookie 认证（写请求带 CSRF）。入站触发接口 `POST /api/webhooks/{webhook_id}` 为公开端点，使用独立 HMAC-SHA256 签名与防重放校验，不依赖浏览器会话。
+
+| 方法与路径 | 认证与校验 | 语义 |
+|---|---|---|
+| `GET /api/triggers` · `POST /api/triggers` | 会话（写带 CSRF） | 列出或创建定时触发器（`cron` 5 字段表达式 + IANA 时区，或 `one_off` 一次性时间戳） |
+| `PATCH` · `DELETE /api/triggers/{trigger_id}` | 会话 + CSRF | 启停/修改调度参数或删除触发器 |
+| `GET /api/triggers/{trigger_id}/deliveries` | 会话 | 查看触发器的幂等投递记录与关联 `run_id` |
+| `GET /api/webhooks` · `POST /api/webhooks` | 会话（写带 CSRF） | 列出或创建入站 Webhook（创建响应仅一次性返回 `secret`） |
+| `POST /api/webhooks/{webhook_id}/rotate-secret` | 会话 + CSRF | 轮换 Webhook HMAC 密钥，旧签名立即失效 |
+| `PATCH` · `DELETE /api/webhooks/{webhook_id}` | 会话 + CSRF | 启用/停用或删除 Webhook |
+| `POST /api/webhooks/{webhook_id}` | `X-MultiClaw-Timestamp` + `X-MultiClaw-Signature` HMAC-SHA256 | 公开入站触发；防 300s 重放窗口、64 KiB 负载上限、可选 `X-MultiClaw-Delivery` 幂等键，payload 经脱敏后注入模板运行 |
+| `GET /api/channels` · `POST /api/channels` | 会话（写带 CSRF） | 管理 Slack / Discord / Feishu / WeCom / 通用 HMAC Webhook 通知渠道；目标 URL 经 Anti-SSRF 检查并 envelope 加密存储 |
+| `POST /api/channels/{channel_id}/test` · `DELETE /api/channels/{channel_id}` | 会话 + CSRF | 发送脱敏测试通知或删除渠道 |
+
 ## 账号删除：`/api/account/deletion`
 
 | 方法与路径 | 要求 | 语义 |

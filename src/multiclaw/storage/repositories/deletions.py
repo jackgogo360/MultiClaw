@@ -673,8 +673,16 @@ class DeletionJobRepository(_ScopedDeletionRepository):
             knowledge_chunks,
             knowledge_collections,
             knowledge_documents,
+            notification_channels,
             permission_rules,
+            scheduled_triggers,
+            trigger_deliveries,
+            webhook_triggers,
         )
+        await self._conn.execute(delete(trigger_deliveries).where(trigger_deliveries.c.tenant_id == scoped_tenant_id))
+        await self._conn.execute(delete(scheduled_triggers).where(scheduled_triggers.c.tenant_id == scoped_tenant_id))
+        await self._conn.execute(delete(webhook_triggers).where(webhook_triggers.c.tenant_id == scoped_tenant_id))
+        await self._conn.execute(delete(notification_channels).where(notification_channels.c.tenant_id == scoped_tenant_id))
         await self._conn.execute(delete(permission_rules).where(permission_rules.c.tenant_id == scoped_tenant_id))
         await self._conn.execute(delete(chat_sessions).where(chat_sessions.c.tenant_id == scoped_tenant_id))
         await self._conn.execute(delete(user_secrets).where(user_secrets.c.tenant_id == scoped_tenant_id))

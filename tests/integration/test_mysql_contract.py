@@ -176,7 +176,7 @@ async def test_mysql_baseline_schema_contract(isolated_mysql_database_url):
                 )
             )
 
-        assert revision == "20261115_0005"
+        assert revision == "20261201_0006"
         assert table_names - {"alembic_version"} == {
             "agent_jobs",
             "agent_runs",
@@ -193,12 +193,16 @@ async def test_mysql_baseline_schema_contract(isolated_mysql_database_url):
             "knowledge_collections",
             "knowledge_documents",
             "memory_entries",
+            "notification_channels",
             "permission_rules",
+            "scheduled_triggers",
             "tenant_preferences",
             "tool_executions",
+            "trigger_deliveries",
             "user_secrets",
             "users",
             "verification_codes",
+            "webhook_triggers",
             "workspaces",
         } | PLAN_TABLES
         assert "alembic_version" in table_names

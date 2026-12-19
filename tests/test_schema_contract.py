@@ -33,12 +33,16 @@ EXPECTED_TABLES = {
     "knowledge_collections",
     "knowledge_documents",
     "memory_entries",
+    "notification_channels",
     "permission_rules",
+    "scheduled_triggers",
     "tool_executions",
     "tenant_preferences",
+    "trigger_deliveries",
     "user_secrets",
     "users",
     "verification_codes",
+    "webhook_triggers",
     "workspaces",
 } | PLAN_TABLES | {"agent_jobs", "agent_teams", "agent_team_members", "agent_team_tasks", "agent_team_messages"}
 

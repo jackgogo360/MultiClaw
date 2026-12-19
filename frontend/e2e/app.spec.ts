@@ -98,4 +98,37 @@ test("authenticated chat, model/planning selection, settings tabs, and plan card
 
   await planCard.getByRole("button", { name: "Approve" }).click();
   await expect(planCard.getByText("Latest run: completed")).toBeVisible();
+
+  // 7. Open Automations dialog and exercise Triggers, Webhooks, and Notification Channels
+  await page.getByRole("button", { name: "Automations" }).click();
+  const automationsDialog = page.getByRole("dialog", { name: "Automations" });
+  await expect(automationsDialog).toBeVisible();
+
+  await automationsDialog.getByLabel("Trigger name").fill("Nightly Regression");
+  await automationsDialog.getByLabel("Cron expression").fill("0 2 * * *");
+  await automationsDialog.getByLabel("Trigger prompt").fill("Run nightly health summary");
+  await automationsDialog.getByRole("button", { name: "Add Trigger" }).click();
+  await expect(
+    automationsDialog.getByText('Created scheduled trigger "Nightly Regression".')
+  ).toBeVisible();
+  await automationsDialog.getByRole("button", { name: "Delete" }).first().click();
+
+  await automationsDialog.getByRole("button", { name: "Webhooks" }).click();
+  await automationsDialog.getByLabel("Webhook name").fill("Deploy Hook");
+  await automationsDialog.getByRole("button", { name: "Create Webhook" }).click();
+  await expect(automationsDialog.getByTestId("webhook-secret-value")).toContainText("mcwh_");
+  await automationsDialog.getByRole("button", { name: "Delete" }).first().click();
+
+  await automationsDialog.getByRole("button", { name: "Notification Channels" }).click();
+  await automationsDialog.getByLabel("Channel name").fill("Ops Slack");
+  await automationsDialog.getByLabel("Channel type").selectOption("slack");
+  await automationsDialog.getByLabel("Channel URL").fill("https://hooks.slack.com/services/T0/B0/X");
+  await automationsDialog.getByRole("button", { name: "Add Channel" }).click();
+  await expect(
+    automationsDialog.getByText('Added notification channel "Ops Slack".')
+  ).toBeVisible();
+  await automationsDialog.getByRole("button", { name: "Delete" }).first().click();
+
+  await automationsDialog.getByRole("button", { name: "Close" }).click();
+  await expect(automationsDialog).toBeHidden();
 });

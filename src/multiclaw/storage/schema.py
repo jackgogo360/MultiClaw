@@ -1201,6 +1201,170 @@ permission_rules = Table(
 )
 
 
+scheduled_triggers = Table(
+    "scheduled_triggers",
+    metadata,
+    Column("trigger_id", UUID_CHAR, primary_key=True),
+    Column("tenant_id", UUID_CHAR, nullable=False),
+    Column("workspace_id", UUID_CHAR, nullable=False),
+    Column("session_id", UUID_CHAR, nullable=True),
+    Column("name", String(128), nullable=False),
+    Column("schedule_type", String(16), nullable=False),
+    Column("cron_expr", String(128), nullable=True),
+    Column("timezone", String(64), nullable=False, server_default="UTC"),
+    Column("next_fire_at_ms", BIGINT, nullable=True),
+    Column("prompt_template", PAYLOAD_TEXT, nullable=False),
+    Column("planning_mode", String(16), nullable=False, server_default="auto"),
+    Column("enabled", Integer, nullable=False, server_default="1"),
+    Column("last_run_id", UUID_CHAR, nullable=True),
+    Column("last_status", String(32), nullable=True),
+    Column("version", BIGINT, nullable=False, server_default="1"),
+    Column("created_at", BIGINT, nullable=False),
+    Column("updated_at", BIGINT, nullable=False),
+    UniqueConstraint("tenant_id", "workspace_id", "trigger_id"),
+    CheckConstraint(
+        "schedule_type IN ('cron', 'one_off')",
+        name=conv("ck_scheduled_triggers_schedule_type_valid"),
+    ),
+    CheckConstraint(
+        "planning_mode IN ('auto', 'never', 'always')",
+        name=conv("ck_scheduled_triggers_planning_mode_valid"),
+    ),
+    CheckConstraint(
+        "enabled IN (0, 1)",
+        name=conv("ck_scheduled_triggers_enabled_valid"),
+    ),
+    Index("ix_scheduled_triggers_due", "enabled", "next_fire_at_ms"),
+    Index("ix_scheduled_triggers_tenant_ws", "tenant_id", "workspace_id"),
+    ForeignKeyConstraint(
+        ["tenant_id", "workspace_id"],
+        ["workspaces.tenant_id", "workspaces.id"],
+        ondelete="RESTRICT",
+        onupdate="RESTRICT",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_id", "workspace_id", "session_id"],
+        ["chat_sessions.tenant_id", "chat_sessions.workspace_id", "chat_sessions.id"],
+        ondelete="RESTRICT",
+        onupdate="RESTRICT",
+    ),
+)
+
+
+trigger_deliveries = Table(
+    "trigger_deliveries",
+    metadata,
+    Column("delivery_id", UUID_CHAR, primary_key=True),
+    Column("tenant_id", UUID_CHAR, nullable=False),
+    Column("workspace_id", UUID_CHAR, nullable=False),
+    Column("trigger_id", UUID_CHAR, nullable=True),
+    Column("webhook_id", UUID_CHAR, nullable=True),
+    Column("scheduled_slot_ms", BIGINT, nullable=True),
+    Column("idempotency_key", String(160), nullable=False),
+    Column("session_id", UUID_CHAR, nullable=True),
+    Column("run_id", UUID_CHAR, nullable=True),
+    Column("status", String(32), nullable=False),
+    Column("error_detail", PAYLOAD_TEXT, nullable=True),
+    Column("created_at", BIGINT, nullable=False),
+    UniqueConstraint("tenant_id", "workspace_id", "idempotency_key"),
+    CheckConstraint(
+        "status IN ('queued', 'running', 'completed', 'awaiting_user', 'failed', 'skipped')",
+        name=conv("ck_trigger_deliveries_status_valid"),
+    ),
+    Index("ix_trigger_deliveries_trigger_created", "trigger_id", "created_at"),
+    Index("ix_trigger_deliveries_tenant_ws", "tenant_id", "workspace_id"),
+    ForeignKeyConstraint(
+        ["tenant_id", "workspace_id"],
+        ["workspaces.tenant_id", "workspaces.id"],
+        ondelete="RESTRICT",
+        onupdate="RESTRICT",
+    ),
+)
+
+
+webhook_triggers = Table(
+    "webhook_triggers",
+    metadata,
+    Column("webhook_id", UUID_CHAR, primary_key=True),
+    Column("tenant_id", UUID_CHAR, nullable=False),
+    Column("workspace_id", UUID_CHAR, nullable=False),
+    Column("session_id", UUID_CHAR, nullable=True),
+    Column("name", String(128), nullable=False),
+    Column("prompt_template", PAYLOAD_TEXT, nullable=False),
+    Column("planning_mode", String(16), nullable=False, server_default="auto"),
+    Column("enabled", Integer, nullable=False, server_default="1"),
+    Column("secret_id", UUID_CHAR, nullable=False),
+    Column("key_provider_name", String(128), nullable=False),
+    Column("format_version", Integer, nullable=False),
+    Column("algorithm", String(32), nullable=False),
+    Column("key_version", Integer, nullable=False),
+    Column("nonce", LargeBinary(12).with_variant(VARBINARY(12), "mysql"), nullable=False),
+    Column("ciphertext", LargeBinary, nullable=False),
+    Column("last_triggered_at", BIGINT, nullable=True),
+    Column("created_at", BIGINT, nullable=False),
+    Column("updated_at", BIGINT, nullable=False),
+    CheckConstraint(
+        "planning_mode IN ('auto', 'never', 'always')",
+        name=conv("ck_webhook_triggers_planning_mode_valid"),
+    ),
+    CheckConstraint(
+        "enabled IN (0, 1)",
+        name=conv("ck_webhook_triggers_enabled_valid"),
+    ),
+    Index("ix_webhook_triggers_tenant_ws", "tenant_id", "workspace_id"),
+    ForeignKeyConstraint(
+        ["tenant_id", "workspace_id"],
+        ["workspaces.tenant_id", "workspaces.id"],
+        ondelete="RESTRICT",
+        onupdate="RESTRICT",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_id", "workspace_id", "session_id"],
+        ["chat_sessions.tenant_id", "chat_sessions.workspace_id", "chat_sessions.id"],
+        ondelete="RESTRICT",
+        onupdate="RESTRICT",
+    ),
+)
+
+
+notification_channels = Table(
+    "notification_channels",
+    metadata,
+    Column("channel_id", UUID_CHAR, primary_key=True),
+    Column("tenant_id", UUID_CHAR, nullable=False),
+    Column("workspace_id", UUID_CHAR, nullable=False),
+    Column("name", String(128), nullable=False),
+    Column("channel_type", String(32), nullable=False),
+    Column("events_json", PAYLOAD_TEXT, nullable=False),
+    Column("enabled", Integer, nullable=False, server_default="1"),
+    Column("secret_id", UUID_CHAR, nullable=False),
+    Column("key_provider_name", String(128), nullable=False),
+    Column("format_version", Integer, nullable=False),
+    Column("algorithm", String(32), nullable=False),
+    Column("key_version", Integer, nullable=False),
+    Column("nonce", LargeBinary(12).with_variant(VARBINARY(12), "mysql"), nullable=False),
+    Column("ciphertext", LargeBinary, nullable=False),
+    Column("url_preview", String(128), nullable=False),
+    Column("created_at", BIGINT, nullable=False),
+    Column("updated_at", BIGINT, nullable=False),
+    CheckConstraint(
+        "channel_type IN ('slack', 'discord', 'feishu', 'wecom', 'webhook')",
+        name=conv("ck_notification_channels_type_valid"),
+    ),
+    CheckConstraint(
+        "enabled IN (0, 1)",
+        name=conv("ck_notification_channels_enabled_valid"),
+    ),
+    Index("ix_notification_channels_tenant_ws", "tenant_id", "workspace_id"),
+    ForeignKeyConstraint(
+        ["tenant_id", "workspace_id"],
+        ["workspaces.tenant_id", "workspaces.id"],
+        ondelete="RESTRICT",
+        onupdate="RESTRICT",
+    ),
+)
+
+
 __all__ = [
     "NAMING_CONVENTION",
     "agent_plan_decisions",
@@ -1220,12 +1384,16 @@ __all__ = [
     "knowledge_documents",
     "memory_entries",
     "metadata",
+    "notification_channels",
     "permission_rules",
+    "scheduled_triggers",
     "tenant_preferences",
     "tool_executions",
+    "trigger_deliveries",
     "user_secrets",
     "users",
     "verification_codes",
+    "webhook_triggers",
     "workspaces",
 ]
 from multiclaw.collaboration.schema import define_tables as _define_collaboration_tables
