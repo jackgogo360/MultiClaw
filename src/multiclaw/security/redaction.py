@@ -31,7 +31,7 @@ _STRING_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
         ),
         r"\1=[REDACTED]",
     ),
-    (re.compile(r"\b(sk|ghp)_[A-Za-z0-9_\-]+\b"), REDACTED),
+    (re.compile(r"\b(?:sk[-_]|ghp[-_]|github_pat_|mcwh_)[A-Za-z0-9_\-]+\b"), REDACTED),
 )
 _PATH_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"(?<![A-Za-z0-9:.])/(?!/)[^\s,;\"']+"),

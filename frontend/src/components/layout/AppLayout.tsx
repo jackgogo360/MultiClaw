@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { useAuth } from "@/lib/auth-context-store";
+import { AutomationsPanel } from "@/components/automations/AutomationsPanel";
 import { SettingsPanel } from "@/components/settings/SettingsPanel";
 
 export function AppLayout({
@@ -13,6 +14,7 @@ export function AppLayout({
 }) {
   const { email, logout } = useAuth();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [automationsOpen, setAutomationsOpen] = useState(false);
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-background text-foreground">
@@ -22,20 +24,31 @@ export function AppLayout({
         </div>
         <div className="shrink-0 border-t border-border p-3">
           {email && (
-            <div className="flex items-center justify-between gap-2 px-1">
-              <span className="truncate text-xs text-muted-foreground">{email}</span>
-              <div className="flex items-center gap-1">
+            <div className="space-y-2 px-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate text-xs text-muted-foreground">{email}</span>
                 <button
-                  className="rounded px-2 py-1 text-xs text-muted-foreground hover:bg-accent/10 hover:text-accent"
-                  onClick={() => setSettingsOpen(true)}
-                >
-                  Settings
-                </button>
-                <button
+                  type="button"
                   className="rounded px-2 py-1 text-xs text-muted-foreground hover:bg-danger/10 hover:text-danger"
                   onClick={logout}
                 >
                   Sign out
+                </button>
+              </div>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  className="flex-1 rounded border border-border px-2 py-1 text-xs text-muted-foreground hover:bg-accent/10 hover:text-accent"
+                  onClick={() => setAutomationsOpen(true)}
+                >
+                  Automations
+                </button>
+                <button
+                  type="button"
+                  className="flex-1 rounded border border-border px-2 py-1 text-xs text-muted-foreground hover:bg-accent/10 hover:text-accent"
+                  onClick={() => setSettingsOpen(true)}
+                >
+                  Settings
                 </button>
               </div>
             </div>
@@ -47,6 +60,7 @@ export function AppLayout({
         {children}
       </main>
 
+      <AutomationsPanel open={automationsOpen} onClose={() => setAutomationsOpen(false)} />
       <SettingsPanel open={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </div>
   );

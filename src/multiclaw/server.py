@@ -528,6 +528,8 @@ async def lifespan(app: FastAPI):
     deletion_task: asyncio.Task | None = None
     auth_cleanup_stop: asyncio.Event | None = None
     auth_cleanup_task: asyncio.Task | None = None
+    trigger_stop: asyncio.Event | None = None
+    trigger_task: asyncio.Task | None = None
     collaboration = None
     collaboration_stop = asyncio.Event()
     collaboration_task = None
@@ -624,12 +626,28 @@ async def lifespan(app: FastAPI):
         )
         app.state.deletion_service = deletion_service
         app.state.deletion_worker = deletion_worker
+        from multiclaw.automations.channels import NotificationDispatcher
+        from multiclaw.automations.worker import TriggerSchedulerWorker
+
+        notification_dispatcher = NotificationDispatcher(
+            database=runtime_factory.database,
+            secret_keyring=app.state.secret_keyring,
+        )
+        trigger_scheduler = TriggerSchedulerWorker(
+            database=runtime_factory.database,
+            settings=runtime_factory.settings,
+            runtime_pool=runtime_pool,
+            notifier=notification_dispatcher,
+        )
+        app.state.notification_dispatcher = notification_dispatcher
+        app.state.trigger_scheduler = trigger_scheduler
         if hasattr(runtime_factory.database, "dialect") and hasattr(runtime_factory.database, "connect"):
             async with runtime_factory.database.connect():
                 pass
             recovery_stop = asyncio.Event()
             deletion_stop = asyncio.Event()
             auth_cleanup_stop = asyncio.Event()
+            trigger_stop = asyncio.Event()
 
             async def recovery_loop() -> None:
                 async with observability_scope(
@@ -686,6 +704,18 @@ async def lifespan(app: FastAPI):
                             continue
 
             auth_cleanup_task = asyncio.create_task(auth_cleanup_loop())
+
+            async def trigger_loop() -> None:
+                async with observability_scope(
+                    metrics=app.state.operational_metrics,
+                    trace_sink=app.state.trace_sink,
+                ):
+                    await trigger_scheduler.run_until_stopped(
+                        stop_event=trigger_stop,
+                        interval_seconds=5.0,
+                    )
+
+            trigger_task = asyncio.create_task(trigger_loop())
     except BaseException as primary:
         try:
             collaboration_stop.set()
@@ -699,6 +729,8 @@ async def lifespan(app: FastAPI):
                 deletion_stop.set()
             if auth_cleanup_stop is not None:
                 auth_cleanup_stop.set()
+            if trigger_stop is not None:
+                trigger_stop.set()
             if recovery_task is not None:
                 try:
                     await recovery_task
@@ -714,6 +746,11 @@ async def lifespan(app: FastAPI):
                     await auth_cleanup_task
                 except BaseException as error:
                     _note_startup_cleanup_error(primary, "auth_cleanup.await", error)
+            if trigger_task is not None:
+                try:
+                    await trigger_task
+                except BaseException as error:
+                    _note_startup_cleanup_error(primary, "trigger_scheduler.await", error)
             if auth_runtime is not None:
                 try:
                     await auth_runtime.close()
@@ -758,6 +795,8 @@ async def lifespan(app: FastAPI):
             deletion_stop.set()
         if auth_cleanup_stop is not None:
             auth_cleanup_stop.set()
+        if trigger_stop is not None:
+            trigger_stop.set()
         if recovery_task is not None:
             try:
                 await recovery_task
@@ -771,6 +810,11 @@ async def lifespan(app: FastAPI):
         if auth_cleanup_task is not None:
             try:
                 await auth_cleanup_task
+            except BaseException as error:
+                primary = error if primary is None else primary
+        if trigger_task is not None:
+            try:
+                await trigger_task
             except BaseException as error:
                 primary = error if primary is None else primary
 
@@ -821,6 +865,8 @@ from multiclaw.api.permissions import router as permissions_router
 app.include_router(permissions_router)
 from multiclaw.api.collaboration import router as collaboration_router
 app.include_router(collaboration_router)
+from multiclaw.api.automations import router as automations_router
+app.include_router(automations_router)
 
 
 def _runtime_error_response(retry_after_seconds: int) -> JSONResponse:

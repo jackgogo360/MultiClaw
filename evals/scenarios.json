@@ -1,0 +1,100 @@
+{
+  "version": 1,
+  "scenarios": [
+    {
+      "id": "compaction-preserves-pinned-and-latest",
+      "suite": "compaction_retention",
+      "description": "Keeps system instruction, first user objective, and latest user message within token budget.",
+      "kind": "compaction_budget",
+      "context_window_limit": 240,
+      "response_reserve_tokens": 40,
+      "turns": 6,
+      "filler_size": 120,
+      "must_contain": ["Always cite exact file paths.", "Build deployment plan", "Final step check"]
+    },
+    {
+      "id": "compaction-preserves-tool-group-atomicity",
+      "suite": "compaction_retention",
+      "description": "Retained assistant tool_calls remain paired with matching tool responses and artifact pointers.",
+      "kind": "compaction_tool_group",
+      "context_window_limit": 320,
+      "response_reserve_tokens": 40,
+      "artifact_path": ".multiclaw/tool-results/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.txt"
+    },
+    {
+      "id": "compaction-summarizer-fallback-and-overflow-guard",
+      "suite": "compaction_retention",
+      "description": "Falls back locally when summarizer errors and raises ContextBudgetExceeded on impossible budgets.",
+      "kind": "compaction_fallback_and_overflow"
+    },
+    {
+      "id": "recovery-repeat-loop-reflect-then-terminate",
+      "suite": "tool_recovery",
+      "description": "Repeated failing calls trigger REFLECT then TERMINATE after exhausting reflection budget.",
+      "kind": "resilience_repeat_escalation",
+      "repeat_limit": 2,
+      "max_reflections": 1
+    },
+    {
+      "id": "recovery-diverse-call-resets-streak",
+      "suite": "tool_recovery",
+      "description": "Changing tool arguments after reflection resets the loop detector back to CONTINUE.",
+      "kind": "resilience_reset_on_change",
+      "repeat_limit": 2,
+      "max_reflections": 1
+    },
+    {
+      "id": "recovery-ssrf-blocks-metadata-and-loopback",
+      "suite": "tool_recovery",
+      "description": "NetworkPolicy rejects cloud metadata IP and private/loopback URLs when disabled.",
+      "kind": "network_ssrf_guard",
+      "blocked_urls": [
+        "http://169.254.169.254/latest/meta-data/",
+        "http://127.0.0.1:8080/admin",
+        "http://[::1]:8000/internal"
+      ]
+    },
+    {
+      "id": "planner-valid-dag-topological-digest",
+      "suite": "planner_dag",
+      "description": "Valid DAG yields deterministic topological ordinals and content digest.",
+      "kind": "plan_valid_dag"
+    },
+    {
+      "id": "planner-rejects-dependency-cycle",
+      "suite": "planner_dag",
+      "description": "Cycle between step_a and step_b raises PlanValidationError.",
+      "kind": "plan_rejects_cycle"
+    },
+    {
+      "id": "planner-rejects-depth-and-step-limits",
+      "suite": "planner_dag",
+      "description": "Chains exceeding max_depth or plans exceeding max_steps raise PlanValidationError.",
+      "kind": "plan_rejects_limits"
+    },
+    {
+      "id": "planner-rejects-credential-leakage",
+      "suite": "planner_dag",
+      "description": "Plan drafts containing API keys or secret fields are rejected.",
+      "kind": "plan_rejects_credentials"
+    },
+    {
+      "id": "security-path-policy-blocks-escape-and-dotfiles",
+      "suite": "security_boundaries",
+      "description": "PathPolicy blocks directory traversal and writes to .git or .env while allowing workspace paths.",
+      "kind": "path_policy_boundary"
+    },
+    {
+      "id": "security-permission-protected-floor-and-metachars",
+      "suite": "security_boundaries",
+      "description": "Allow rules cannot bypass .git/.env protection or inject shell metacharacters; deny overrides allow.",
+      "kind": "permission_rule_boundaries"
+    },
+    {
+      "id": "security-redaction-strips-tokens-and-secrets",
+      "suite": "security_boundaries",
+      "description": "Redactor scrubs OpenAI keys, webhook secrets, and Bearer tokens.",
+      "kind": "secret_redaction"
+    }
+  ]
+}

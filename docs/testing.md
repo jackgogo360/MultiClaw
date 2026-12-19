@@ -120,6 +120,16 @@ git status --short
 
 安全敏感改动还应运行针对性凭据扫描、允许/拒绝路径测试和依赖审计。不要把真实 key、数据库 URL 或个人邮箱写入测试输出和 PR。
 
+## Agent 评测基准（Eval Harness）
+
+仓库内建确定性离线评测与可选在线对比入口，覆盖上下文压缩保留、工具失败恢复与 SSRF 防护、Planner DAG 校验与安全边界规则：
+
+```bash
+uv run python scripts/run_evals.py --mode offline
+```
+
+可选指定 JSON 报告输出路径（`--output report.json`），或通过 `--mode online --base-url ... --model ...` 针对兼容 OpenAI 的模型服务运行在线烟测。
+
 ## CI 矩阵
 
 | Job / 分支 | 环境 | 证明内容 |

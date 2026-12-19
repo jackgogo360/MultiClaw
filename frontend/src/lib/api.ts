@@ -690,3 +690,169 @@ export const permissionRuleApi = {
       method: "DELETE",
     }),
 };
+
+export interface ScheduledTrigger {
+  trigger_id: string;
+  session_id: string | null;
+  name: string;
+  schedule_type: "cron" | "one_off";
+  cron_expr: string | null;
+  timezone: string;
+  next_fire_at_ms: number | null;
+  prompt_template: string;
+  planning_mode: "auto" | "never" | "always";
+  enabled: boolean;
+  last_run_id: string | null;
+  last_status: string | null;
+  version: number;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface TriggerDelivery {
+  delivery_id: string;
+  trigger_id: string | null;
+  webhook_id: string | null;
+  scheduled_slot_ms: number | null;
+  session_id: string | null;
+  run_id: string | null;
+  status: string;
+  error_detail: string | null;
+  created_at: number;
+}
+
+export interface WebhookTrigger {
+  webhook_id: string;
+  session_id: string | null;
+  name: string;
+  prompt_template: string;
+  planning_mode: "auto" | "never" | "always";
+  enabled: boolean;
+  endpoint_path: string;
+  last_triggered_at: number | null;
+  created_at: number;
+  updated_at: number;
+  secret?: string;
+}
+
+export type ChannelType = "slack" | "discord" | "feishu" | "wecom" | "webhook";
+export type ChannelEventType = "completed" | "failed" | "awaiting_user";
+
+export interface NotificationChannel {
+  channel_id: string;
+  name: string;
+  channel_type: ChannelType;
+  events: ChannelEventType[];
+  enabled: boolean;
+  url_preview: string;
+  created_at: number;
+  updated_at: number;
+}
+
+export const triggerApi = {
+  list: () => request<{ triggers: ScheduledTrigger[] }>("/triggers"),
+  create: (body: {
+    name: string;
+    schedule_type: "cron" | "one_off";
+    cron_expr?: string | null;
+    timezone?: string;
+    fire_at_ms?: number | null;
+    prompt_template: string;
+    planning_mode?: "auto" | "never" | "always";
+    session_id?: string | null;
+    enabled?: boolean;
+  }) =>
+    request<ScheduledTrigger>("/triggers", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  update: (
+    triggerId: string,
+    body: {
+      name?: string;
+      cron_expr?: string | null;
+      timezone?: string;
+      fire_at_ms?: number | null;
+      prompt_template?: string;
+      planning_mode?: "auto" | "never" | "always";
+      enabled?: boolean;
+    }
+  ) =>
+    request<ScheduledTrigger>(`/triggers/${encodeURIComponent(triggerId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  delete: (triggerId: string) =>
+    request<{ deleted: boolean; trigger_id: string }>(`/triggers/${encodeURIComponent(triggerId)}`, {
+      method: "DELETE",
+    }),
+  listDeliveries: (triggerId: string, limit = 50) =>
+    request<{ deliveries: TriggerDelivery[] }>(
+      `/triggers/${encodeURIComponent(triggerId)}/deliveries?limit=${limit}`
+    ),
+};
+
+export const webhookApi = {
+  list: () => request<{ webhooks: WebhookTrigger[] }>("/webhooks"),
+  create: (body: {
+    name: string;
+    prompt_template: string;
+    planning_mode?: "auto" | "never" | "always";
+    session_id?: string | null;
+    enabled?: boolean;
+  }) =>
+    request<WebhookTrigger>("/webhooks", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  rotateSecret: (webhookId: string) =>
+    request<WebhookTrigger>(`/webhooks/${encodeURIComponent(webhookId)}/rotate-secret`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  update: (
+    webhookId: string,
+    body: {
+      name?: string;
+      prompt_template?: string;
+      planning_mode?: "auto" | "never" | "always";
+      enabled?: boolean;
+    }
+  ) =>
+    request<WebhookTrigger>(`/webhooks/${encodeURIComponent(webhookId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  delete: (webhookId: string) =>
+    request<{ deleted: boolean; webhook_id: string }>(`/webhooks/${encodeURIComponent(webhookId)}`, {
+      method: "DELETE",
+    }),
+};
+
+export const channelApi = {
+  list: () => request<{ channels: NotificationChannel[] }>("/channels"),
+  create: (body: {
+    name: string;
+    channel_type: ChannelType;
+    url: string;
+    signing_secret?: string;
+    events?: ChannelEventType[];
+    enabled?: boolean;
+  }) =>
+    request<NotificationChannel>("/channels", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  delete: (channelId: string) =>
+    request<{ deleted: boolean; channel_id: string }>(`/channels/${encodeURIComponent(channelId)}`, {
+      method: "DELETE",
+    }),
+  test: (channelId: string) =>
+    request<{ results: Array<Record<string, unknown>> }>(
+      `/channels/${encodeURIComponent(channelId)}/test`,
+      {
+        method: "POST",
+        body: JSON.stringify({}),
+      }
+    ),
+};

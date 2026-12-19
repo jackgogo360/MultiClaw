@@ -13,6 +13,7 @@ from multiclaw.storage.repositories.auth import (
     VerificationCodeRepository,
     WorkspaceRepository,
 )
+from multiclaw.storage.repositories.automations import AutomationsRepository
 from multiclaw.storage.repositories.deletions import (
     DeletionJobRepository,
     DeletionUserRepository,
@@ -195,6 +196,7 @@ class TenantUnitOfWork(_BaseUnitOfWork["TenantUnitOfWork"]):
     memory: MemoryRepository
     knowledge: KnowledgeRepository
     permission_rules: PermissionRuleRepository
+    automations: AutomationsRepository
     plans: PlanRepository
     preferences: TenantPreferencesRepository
     secrets: SecretsRepository
@@ -222,6 +224,11 @@ class TenantUnitOfWork(_BaseUnitOfWork["TenantUnitOfWork"]):
         self.memory = MemoryRepository(self.conn, self._context, self._database.dialect)
         self.knowledge = KnowledgeRepository(self.conn, self._context, self._database.dialect)
         self.permission_rules = PermissionRuleRepository(
+            self.conn,
+            self._context,
+            self._database.dialect,
+        )
+        self.automations = AutomationsRepository(
             self.conn,
             self._context,
             self._database.dialect,

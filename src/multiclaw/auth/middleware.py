@@ -1,3 +1,4 @@
+import re
 import jwt
 from fastapi import HTTPException, Request
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -16,6 +17,7 @@ PUBLIC_EXACT = {
     "/api/health/ready",
     "/metrics",
 }
+_WEBHOOK_INVOKE_RE = re.compile(r"^/api/webhooks/[^/]+$")
 RECOVERY_ROUTE_METHODS = {
     ("GET", "/api/account/deletion"),
     ("POST", "/api/account/deletion/recover"),
@@ -24,6 +26,10 @@ PENDING_DELETION_ROUTE_METHODS = {
     ("POST", "/api/account/deletion"),
     *RECOVERY_ROUTE_METHODS,
 }
+
+
+def _is_public_webhook_invoke(method: str, path: str) -> bool:
+    return method == "POST" and _WEBHOOK_INVOKE_RE.fullmatch(path) is not None
 
 
 class AuthMiddleware(BaseHTTPMiddleware):
@@ -72,6 +78,10 @@ class AuthMiddleware(BaseHTTPMiddleware):
         request.state.user = _user_payload(user)
 
         path = request.url.path
+        if _is_public_webhook_invoke(request.method, path):
+            response = await _maybe_handle_preflight(request, call_next)
+            return _with_cors_headers(request, response)
+
         is_recovery_route = (request.method, path) in RECOVERY_ROUTE_METHODS
         if request.method not in SAFE_METHODS:
             reason = csrf_failure_reason(request, auth.allowed_origins)
