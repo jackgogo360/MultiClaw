@@ -15,6 +15,26 @@ class ContextRequest:
     context_window_limit: int
     skill_prompts: list[tuple[str, str]] = field(default_factory=list)
     project_instructions: list[tuple[str, str]] = field(default_factory=list)
+    pinned_context: list[tuple[str, str]] = field(default_factory=list)
+
+
+def _serialize_recalled_item(entry: MemoryEntry) -> dict[str, object]:
+    meta = dict(entry.metadata)
+    is_knowledge = entry.type == "knowledge"
+    label = str(meta.get("citation_label") or meta.get("source_path") or "").strip()
+    preview = " ".join(entry.content.split())[:200]
+    return {
+        "id": entry.id,
+        "kind": "knowledge" if is_knowledge else "memory",
+        "type": entry.type,
+        "label": label or preview[:80],
+        "preview": preview,
+        "pinned": bool(meta.get("pinned")),
+        "source_path": meta.get("source_path"),
+        "document_id": meta.get("document_id"),
+        "start_line": meta.get("start_line"),
+        "end_line": meta.get("end_line"),
+    }
 
 
 class ContextBuilder:
@@ -67,17 +87,24 @@ class ContextBuilder:
         for _, body in request.skill_prompts:
             messages.append({"role": "system", "content": body})
 
+        pinned_messages = self._pinned_context_messages(request)
+        messages.extend(pinned_messages)
+
         recent_entries = await self._recent_chat_entries(request.context)
         for entry in recent_entries:
             messages.append({"role": entry.role, "content": entry.content})
 
         relevant_entries = await self._relevant_entries(request, recent_entries)
-        relevant_text, _, dropped_l2 = self._fit_relevant_memory_by_chars(
+        relevant_text, retained_l2, dropped_l2 = self._fit_relevant_memory_by_chars(
             relevant_entries,
             request.context_window_limit,
         )
         if relevant_text:
             messages.append({"role": "system", "content": relevant_text})
+
+        recalled_items = tuple(
+            _serialize_recalled_item(entry) for entry in relevant_entries[:retained_l2]
+        )
 
         messages.append({"role": "user", "content": request.user_input})
         return ContextBuildResult(
@@ -91,10 +118,12 @@ class ContextBuilder:
                     + sum(estimate_tokens(message["content"]) for message in instruction_messages)
                     + estimate_tokens(request.user_input),
                     "L1": sum(estimate_tokens(body) for _, body in request.skill_prompts)
+                    + sum(estimate_tokens(message["content"]) for message in pinned_messages)
                     + sum(estimate_tokens(entry.content) for entry in recent_entries),
                     "L2": estimate_tokens(relevant_text),
                 },
                 dropped_by_level={"L0": 0, "L1": 0, "L2": dropped_l2},
+                recalled_items=recalled_items,
             ),
         )
 
@@ -124,20 +153,29 @@ class ContextBuilder:
 
         remaining_after_l0 = max(available_tokens - l0_tokens, 0)
         l1_budget = int(remaining_after_l0 * self.l1_ratio)
+        pinned_messages = self._pinned_context_messages(request)
+        pinned_skill_and_refs: list[tuple[str, str]] = [
+            *request.skill_prompts,
+            *[(label, msg["content"]) for (label, _), msg in zip(request.pinned_context, pinned_messages)],
+        ]
         l1_messages, l1_tokens, l1_dropped = self._fit_l1_messages(
-            request.skill_prompts,
+            pinned_skill_and_refs,
             recent_entries,
             l1_budget,
         )
         messages.extend(l1_messages)
 
         remaining_after_l1 = max(available_tokens - l0_tokens - l1_tokens, 0)
-        relevant_text, _, dropped_l2 = self._fit_relevant_memory_by_tokens(
+        relevant_text, retained_l2, dropped_l2 = self._fit_relevant_memory_by_tokens(
             relevant_entries,
             remaining_after_l1,
         )
         if relevant_text:
             messages.append({"role": "system", "content": relevant_text})
+
+        recalled_items = tuple(
+            _serialize_recalled_item(entry) for entry in relevant_entries[:retained_l2]
+        )
 
         messages.append({"role": "user", "content": request.user_input})
         return ContextBuildResult(
@@ -155,6 +193,7 @@ class ContextBuilder:
                     "L1": l1_dropped,
                     "L2": dropped_l2,
                 },
+                recalled_items=recalled_items,
             ),
         )
 
@@ -163,6 +202,13 @@ class ContextBuilder:
         return [
             {"role": "system", "content": f"Project instructions ({name}):\n{body}"}
             for name, body in request.project_instructions
+        ]
+
+    @staticmethod
+    def _pinned_context_messages(request: ContextRequest) -> list[dict]:
+        return [
+            {"role": "system", "content": f"Pinned reference ({label}):\n{body}"}
+            for label, body in request.pinned_context
         ]
 
     async def _recent_chat_entries(self, context: TenantContext) -> list[MemoryEntry]:

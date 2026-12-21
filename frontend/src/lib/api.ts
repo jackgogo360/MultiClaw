@@ -619,7 +619,10 @@ export const memoryApi = {
   list: (limit = 100) => request<{ memories: MemoryItem[] }>(`/memories?limit=${limit}`),
   create: (body: { content: string; type?: string; metadata?: Record<string, unknown> }) =>
     request<MemoryItem>("/memories", { method: "POST", body: JSON.stringify(body) }),
-  update: (memoryId: string, body: { content?: string; type?: string; metadata?: Record<string, unknown> }) =>
+  update: (
+    memoryId: string,
+    body: { content?: string; type?: string; metadata?: Record<string, unknown>; pinned?: boolean }
+  ) =>
     request<MemoryItem>(`/memories/${encodeURIComponent(memoryId)}`, {
       method: "PATCH",
       body: JSON.stringify(body),
@@ -628,7 +631,7 @@ export const memoryApi = {
     request<{ deleted: boolean; id: string }>(`/memories/${encodeURIComponent(memoryId)}`, {
       method: "DELETE",
     }),
-  distill: (body: { session_id?: string | null; text?: string | null }) =>
+  distill: (body: { session_id?: string | null; text?: string | null; use_llm?: boolean }) =>
     request<{ distilled: MemoryItem[]; count: number }>("/memories/distill", {
       method: "POST",
       body: JSON.stringify(body),
@@ -656,6 +659,19 @@ export interface KnowledgeDocument {
   created_at: number;
   updated_at: number;
   source_format?: string;
+}
+
+export interface KnowledgeDocumentChunk {
+  chunk_id: string;
+  document_id: string;
+  collection_id: string;
+  document_title: string;
+  source_path: string | null;
+  chunk_index: number;
+  start_line: number;
+  end_line: number;
+  citation_label: string;
+  content: string;
 }
 
 export interface KnowledgeSearchHit {
@@ -686,6 +702,34 @@ export interface KnowledgeCitation {
   citation_label: string;
 }
 
+export interface ChatContextRef {
+  kind: "file" | "doc" | "skill";
+  ref_id: string;
+  label?: string;
+  start_line?: number;
+  end_line?: number;
+  estimated_tokens?: number;
+}
+
+export interface ContextRecallItem {
+  id?: string;
+  kind: "memory" | "knowledge";
+  type?: string;
+  label: string;
+  preview: string;
+  pinned?: boolean;
+  source_path?: string | null;
+  document_id?: string | null;
+  start_line?: number | null;
+  end_line?: number | null;
+}
+
+export interface ContextRecallPayload {
+  pinned?: ChatContextRef[];
+  memories?: ContextRecallItem[];
+  knowledge?: ContextRecallItem[];
+}
+
 export const knowledgeApi = {
   listCollections: () => request<{ collections: KnowledgeCollection[] }>("/knowledge/collections"),
   createCollection: (body: { name: string; description?: string; source_type?: "text" | "file" | "workspace" }) =>
@@ -696,6 +740,16 @@ export const knowledgeApi = {
     }),
   listDocuments: (collectionId: string) =>
     request<{ documents: KnowledgeDocument[] }>(`/knowledge/collections/${encodeURIComponent(collectionId)}/documents`),
+  listAllDocuments: (q = "", limit = 50) => {
+    const qs = new URLSearchParams();
+    if (q.trim()) qs.set("q", q.trim());
+    qs.set("limit", String(limit));
+    return request<{ documents: KnowledgeDocument[] }>(`/knowledge/documents?${qs.toString()}`);
+  },
+  listDocumentChunks: (documentId: string, limit = 200) =>
+    request<{ document: KnowledgeDocument; chunks: KnowledgeDocumentChunk[] }>(
+      `/knowledge/documents/${encodeURIComponent(documentId)}/chunks?limit=${limit}`
+    ),
   upsertDocument: (collectionId: string, body: { title: string; content: string; source_path?: string }) =>
     request<KnowledgeDocument>(`/knowledge/collections/${encodeURIComponent(collectionId)}/documents`, {
       method: "POST",
@@ -729,6 +783,20 @@ export interface WorkspaceFileEntry {
   size: number | null;
 }
 
+export interface WorkspaceDiffFile {
+  path: string;
+  status: string;
+  staged: boolean;
+}
+
+export interface WorkspaceDiffResponse {
+  is_git_repo: boolean;
+  branch: string | null;
+  files: WorkspaceDiffFile[];
+  diff: string;
+  truncated: boolean;
+}
+
 export const workspaceApi = {
   listFiles: (path = "", maxDepth = 3) => {
     const qs = new URLSearchParams();
@@ -736,10 +804,25 @@ export const workspaceApi = {
     qs.set("max_depth", String(maxDepth));
     return request<{ root: string; entries: WorkspaceFileEntry[] }>(`/workspace/files?${qs.toString()}`);
   },
-  readFile: (path: string) =>
-    request<{ path: string; size: number; content: string }>(
-      `/workspace/file?path=${encodeURIComponent(path)}`
-    ),
+  readFile: (path: string, startLine?: number, endLine?: number) => {
+    const qs = new URLSearchParams({ path });
+    if (startLine != null) qs.set("start_line", String(startLine));
+    if (endLine != null) qs.set("end_line", String(endLine));
+    return request<{
+      path: string;
+      size: number;
+      total_lines?: number;
+      start_line?: number;
+      end_line?: number;
+      content: string;
+    }>(`/workspace/file?${qs.toString()}`);
+  },
+  getDiff: (path?: string) => {
+    const qs = new URLSearchParams();
+    if (path?.trim()) qs.set("path", path.trim());
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return request<WorkspaceDiffResponse>(`/workspace/diff${suffix}`);
+  },
 };
 
 export interface AuditLogEntry {

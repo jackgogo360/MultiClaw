@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from typing import Any
 
@@ -94,6 +95,8 @@ async def list_workspace_files(
 async def read_workspace_file(
     request: Request,
     path: str = Query(..., min_length=1, max_length=512),
+    start_line: int | None = Query(default=None, ge=1, le=50_000),
+    end_line: int | None = Query(default=None, ge=1, le=50_000),
     context: TenantContext = Depends(tenant_context),
 ):
     workspace_root = _resolve_workspace_root(request, context)
@@ -124,10 +127,178 @@ async def read_workspace_file(
     except UnicodeDecodeError as exc:
         raise HTTPException(status_code=415, detail="Non-UTF-8 file preview is not supported") from exc
 
+    lines = text.splitlines()
+    total_lines = len(lines)
+    if start_line is not None or end_line is not None:
+        eff_start = max(1, start_line or 1)
+        eff_end = min(total_lines, end_line or total_lines)
+        if eff_end < eff_start:
+            sliced = ""
+            eff_start = 1
+            eff_end = 0
+        else:
+            sliced = "\n".join(lines[eff_start - 1 : eff_end])
+        return {
+            "path": rel.as_posix(),
+            "size": size,
+            "total_lines": total_lines,
+            "start_line": eff_start,
+            "end_line": eff_end,
+            "content": str(redact(sliced)),
+        }
+
     return {
         "path": rel.as_posix(),
         "size": size,
+        "total_lines": total_lines,
+        "start_line": 1 if total_lines else 0,
+        "end_line": total_lines,
         "content": str(redact(text)),
+    }
+
+
+async def _run_git(cwd: Path, *args: str) -> tuple[int, str]:
+    proc = await asyncio.create_subprocess_exec(
+        "git",
+        "-C",
+        str(cwd),
+        *args,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    try:
+        stdout, _stderr = await asyncio.wait_for(proc.communicate(), timeout=5.0)
+    except asyncio.TimeoutError:
+        proc.kill()
+        await proc.wait()
+        return 124, ""
+    return proc.returncode or 0, stdout.decode("utf-8", errors="replace")
+
+
+def _filter_diff_hunks(raw_diff: str, resolved_root: Path, policy: PathPolicy) -> str:
+    if not raw_diff.strip():
+        return ""
+    sections = raw_diff.split("\ndiff --git ")
+    kept: list[str] = []
+    for idx, part in enumerate(sections):
+        section = part if idx == 0 else f"diff --git {part}"
+        first_line = section.splitlines()[0] if section else ""
+        # Format: diff --git a/<path> b/<path>
+        rel_path = ""
+        if first_line.startswith("diff --git "):
+            tokens = first_line.split(" ")
+            if len(tokens) >= 4:
+                rel_path = tokens[-1].removeprefix("b/").strip('"')
+        if rel_path:
+            parts = tuple(Path(rel_path).parts)
+            candidate = (resolved_root / rel_path).resolve()
+            try:
+                candidate.relative_to(resolved_root)
+            except ValueError:
+                continue
+            if _is_hidden_or_ignored(parts) or policy.validate_read(candidate) is not None:
+                continue
+        kept.append(section)
+    return "\n".join(kept).strip()
+
+
+@router.get("/workspace/diff")
+async def read_workspace_diff(
+    request: Request,
+    path: str | None = Query(default=None, max_length=512),
+    context: TenantContext = Depends(tenant_context),
+):
+    workspace_root = _resolve_workspace_root(request, context)
+    resolved_root = workspace_root.resolve()
+    if not resolved_root.exists() or not (resolved_root / ".git").exists():
+        return {
+            "is_git_repo": False,
+            "branch": None,
+            "files": [],
+            "diff": "",
+            "truncated": False,
+        }
+
+    policy = PathPolicy(
+        workspace_root=resolved_root,
+        deny_patterns=["*/.git/*", "*/.env", "*/.env.*"],
+    )
+    target_rel: str | None = None
+    if path and path.strip():
+        candidate = (resolved_root / path.strip()).resolve()
+        try:
+            rel = candidate.relative_to(resolved_root)
+        except ValueError as exc:
+            raise HTTPException(status_code=403, detail="Path outside workspace") from exc
+        if candidate.is_symlink() or _is_hidden_or_ignored(rel.parts) or policy.validate_read(candidate) is not None:
+            raise HTTPException(status_code=403, detail="Access to requested path is denied")
+        target_rel = rel.as_posix()
+
+    rc_branch, branch_out = await _run_git(resolved_root, "rev-parse", "--abbrev-ref", "HEAD")
+    branch = branch_out.strip() if rc_branch == 0 and branch_out.strip() else None
+
+    status_args = ["status", "--porcelain=v1"]
+    if target_rel:
+        status_args.extend(["--", target_rel])
+    rc_status, status_out = await _run_git(resolved_root, *status_args)
+
+    changed_files: list[dict[str, Any]] = []
+    if rc_status == 0:
+        for raw_line in status_out.splitlines():
+            if len(raw_line) < 4:
+                continue
+            xy = raw_line[:2]
+            raw_path = raw_line[3:].strip()
+            if " -> " in raw_path:
+                raw_path = raw_path.split(" -> ", 1)[1].strip()
+            raw_path = raw_path.strip('"')
+            if not raw_path:
+                continue
+            rel_parts = tuple(Path(raw_path).parts)
+            candidate = (resolved_root / raw_path).resolve()
+            try:
+                candidate.relative_to(resolved_root)
+            except ValueError:
+                continue
+            if _is_hidden_or_ignored(rel_parts) or policy.validate_read(candidate) is not None:
+                continue
+            status_code = xy.strip() or "M"
+            changed_files.append(
+                {
+                    "path": raw_path,
+                    "status": status_code,
+                    "staged": xy[0] not in (" ", "?"),
+                }
+            )
+
+    diff_args = ["diff", "HEAD", "--no-color"]
+    if target_rel:
+        diff_args.extend(["--", target_rel])
+    rc_diff, raw_diff = await _run_git(resolved_root, *diff_args)
+    if rc_diff != 0:
+        fallback_args = ["diff", "--no-color"]
+        if target_rel:
+            fallback_args.extend(["--", target_rel])
+        _, unstaged_diff = await _run_git(resolved_root, *fallback_args)
+        cached_args = ["diff", "--cached", "--no-color"]
+        if target_rel:
+            cached_args.extend(["--", target_rel])
+        _, cached_diff = await _run_git(resolved_root, *cached_args)
+        raw_diff = "\n".join(part for part in (cached_diff.strip(), unstaged_diff.strip()) if part)
+
+    filtered_diff = _filter_diff_hunks(raw_diff, resolved_root, policy)
+    safe_diff = str(redact(filtered_diff))
+    truncated = False
+    if len(safe_diff.encode("utf-8")) > _MAX_READ_BYTES:
+        safe_diff = safe_diff[:_MAX_READ_BYTES]
+        truncated = True
+
+    return {
+        "is_git_repo": True,
+        "branch": branch,
+        "files": changed_files[:200],
+        "diff": safe_diff,
+        "truncated": truncated,
     }
 
 

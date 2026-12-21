@@ -61,6 +61,8 @@ test("authenticated chat, model/planning selection, settings tabs, and plan card
   await settingsDialog.getByLabel("Edit memory content").fill("Always run pytest and lint");
   await settingsDialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(settingsDialog.getByText("Always run pytest and lint")).toBeVisible();
+  await settingsDialog.getByRole("button", { name: "Pin", exact: true }).first().click();
+  await expect(settingsDialog.getByText("Pinned", { exact: true }).first()).toBeVisible();
   await settingsDialog.getByRole("button", { name: "Distill Current Chat" }).click();
 
   await settingsDialog.getByRole("button", { name: "Permissions" }).click();
@@ -97,12 +99,18 @@ test("authenticated chat, model/planning selection, settings tabs, and plan card
   await page.getByRole("button", { name: "Inspect Trace" }).click();
   await expect(page.getByLabel("Run trace timeline")).toBeVisible();
 
-  // 5b. Open Workspace Files drawer & test chat search
+  // 5b. Open Workspace Files drawer, switch to Git Diff tab, & verify Composer @/ bar
   await page.getByRole("button", { name: "Workspace Files" }).click();
   const wsDrawer = page.getByRole("complementary", { name: "Workspace and Artifact Drawer" });
   await expect(wsDrawer).toBeVisible();
+  await page.getByRole("button", { name: "Git Diff" }).first().click();
+  await expect(wsDrawer.getByText("Git Changes")).toBeVisible();
   await wsDrawer.getByLabel("Close drawer").click();
   await expect(wsDrawer).toBeHidden();
+
+  await page.getByRole("button", { name: "@ Add Context" }).click();
+  await expect(page.getByRole("listbox", { name: "Context reference suggestions" })).toBeVisible();
+  await page.getByRole("button", { name: "Esc" }).click();
 
   const searchInput = page.getByLabel("Search chats");
   await searchInput.fill("Hello MultiClaw");

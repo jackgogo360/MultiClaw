@@ -5,9 +5,11 @@ import {
   type KnowledgeCitation,
   type KnowledgeCollection,
   type KnowledgeDocument,
+  type KnowledgeDocumentChunk,
   type KnowledgeSearchHit,
   type MemoryItem,
 } from "@/lib/api";
+import { artifactStore } from "@/lib/artifact-store";
 import { sessionStore } from "@/lib/session-store";
 
 export function MemoryKnowledgeSettings() {
@@ -33,6 +35,7 @@ export function MemoryKnowledgeSettings() {
   const [searchQuery, setSearchQuery] = useState("");
   const [searchHits, setSearchHits] = useState<KnowledgeSearchHit[] | null>(null);
   const [searchCitations, setSearchCitations] = useState<KnowledgeCitation[]>([]);
+  const [inspectedDoc, setInspectedDoc] = useState<{ title: string; chunks: KnowledgeDocumentChunk[] } | null>(null);
 
   const loadAll = async (preferredCollectionId?: string) => {
     setLoading(true);
@@ -175,6 +178,43 @@ export function MemoryKnowledgeSettings() {
     }
   };
 
+  const handleTogglePin = async (mem: MemoryItem) => {
+    setBusy(true);
+    setFeedback(null);
+    const nextPinned = mem.metadata?.pinned !== true;
+    try {
+      const updated = await memoryApi.update(mem.id, { pinned: nextPinned });
+      setMemories((prev) => prev.map((item) => (item.id === mem.id ? updated : item)));
+      setFeedback({
+        kind: "success",
+        message: nextPinned ? "Memory pinned for retrieval priority." : "Memory unpinned.",
+      });
+    } catch (error) {
+      setFeedback({
+        kind: "danger",
+        message: error instanceof Error ? error.message : "Failed to update pin status.",
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleInspectChunks = async (documentId: string) => {
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await knowledgeApi.listDocumentChunks(documentId);
+      setInspectedDoc({ title: res.document.title, chunks: res.chunks });
+    } catch (error) {
+      setFeedback({
+        kind: "danger",
+        message: error instanceof Error ? error.message : "Failed to load document chunks.",
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleDistillFromSession = async () => {
     const activeSessionId = sessionStore.getSnapshot().currentId;
     if (!activeSessionId) {
@@ -184,9 +224,10 @@ export function MemoryKnowledgeSettings() {
     setBusy(true);
     setFeedback(null);
     try {
-      const res = await memoryApi.distill({ session_id: activeSessionId });
+      const res = await memoryApi.distill({ session_id: activeSessionId, use_llm: true });
+      const memRes = await memoryApi.list();
+      setMemories(memRes.memories);
       if (res.distilled.length > 0) {
-        setMemories((prev) => [...res.distilled, ...prev]);
         setFeedback({ kind: "success", message: `Distilled ${res.count} new long-term memory item(s).` });
       } else {
         setFeedback({ kind: "success", message: "No new durable preferences or facts found in this chat." });
@@ -429,13 +470,40 @@ export function MemoryKnowledgeSettings() {
                   </div>
                 ) : (
                   <>
-                    <div className="min-w-0 flex-1">
-                      <span className="mr-2 rounded bg-elevated px-1.5 py-0.5 text-[11px] text-accent">
-                        {mem.type}
-                      </span>
-                      <span className="text-foreground">{mem.content}</span>
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div>
+                        <span className="mr-2 rounded bg-elevated px-1.5 py-0.5 text-[11px] text-accent">
+                          {mem.type}
+                        </span>
+                        {mem.metadata?.pinned === true && (
+                          <span className="mr-2 rounded border border-accent/40 bg-accent/10 px-1.5 py-0.5 text-[10px] text-accent">
+                            Pinned
+                          </span>
+                        )}
+                        <span className="text-foreground">{mem.content}</span>
+                      </div>
+                      <div className="flex flex-wrap gap-2 text-[10px] text-muted-foreground">
+                        {typeof mem.metadata?.source === "string" && (
+                          <span>source: {mem.metadata.source}</span>
+                        )}
+                        {typeof mem.metadata?.hit_count === "number" && mem.metadata.hit_count > 0 && (
+                          <span>recalled {mem.metadata.hit_count}x</span>
+                        )}
+                      </div>
                     </div>
                     <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleTogglePin(mem)}
+                        className={`rounded border px-2 py-0.5 text-[11px] ${
+                          mem.metadata?.pinned === true
+                            ? "border-accent bg-accent/15 text-accent"
+                            : "border-border text-muted-foreground hover:border-accent hover:text-accent"
+                        }`}
+                      >
+                        {mem.metadata?.pinned === true ? "Unpin" : "Pin"}
+                      </button>
                       <button
                         type="button"
                         disabled={busy}
@@ -588,9 +656,18 @@ export function MemoryKnowledgeSettings() {
                 {documents.length > 0 && (
                   <div className="max-h-32 space-y-1 overflow-y-auto pt-1 text-xs">
                     {documents.map((doc) => (
-                      <div key={doc.id} className="flex items-center justify-between text-muted-foreground">
+                      <div key={doc.id} className="flex items-center justify-between gap-2 text-muted-foreground">
                         <span className="truncate text-foreground">{doc.title}</span>
-                        <span>{doc.chunk_count} chunk(s)</span>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <span>{doc.chunk_count} chunk(s)</span>
+                          <button
+                            type="button"
+                            onClick={() => void handleInspectChunks(doc.id)}
+                            className="rounded border border-border px-1.5 py-0.5 text-[10px] text-accent hover:border-accent"
+                          >
+                            Chunks
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -622,12 +699,20 @@ export function MemoryKnowledgeSettings() {
           {searchCitations.length > 0 && (
             <div className="flex flex-wrap gap-1.5 text-[11px]">
               {searchCitations.map((cit) => (
-                <span
+                <button
                   key={cit.chunk_id}
-                  className="rounded border border-accent/40 bg-accent/10 px-2 py-0.5 font-mono text-accent"
+                  type="button"
+                  onClick={() => {
+                    if (cit.source_path) {
+                      artifactStore.openFile(cit.source_path, cit.start_line, cit.end_line);
+                    } else {
+                      void handleInspectChunks(cit.document_id);
+                    }
+                  }}
+                  className="rounded border border-accent/40 bg-accent/10 px-2 py-0.5 font-mono text-accent hover:bg-accent/20"
                 >
                   [{cit.index}] {cit.citation_label}
-                </span>
+                </button>
               ))}
             </div>
           )}
@@ -639,9 +724,19 @@ export function MemoryKnowledgeSettings() {
                 searchHits.map((hit, idx) => (
                   <div key={hit.chunk_id} className="rounded-lg border border-border bg-input p-2.5">
                     <div className="flex items-center justify-between gap-2 text-[11px] text-accent">
-                      <span className="truncate font-mono">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (hit.source_path) {
+                            artifactStore.openFile(hit.source_path, hit.start_line, hit.end_line);
+                          } else {
+                            void handleInspectChunks(hit.document_id);
+                          }
+                        }}
+                        className="truncate font-mono hover:underline"
+                      >
                         [{idx + 1}] {hit.citation_label || hit.document_title}
-                      </span>
+                      </button>
                       <span className="shrink-0">
                         score {hit.score.toFixed(4)}
                         {hit.rerank_score != null ? ` · rerank ${hit.rerank_score.toFixed(3)}` : ""}
@@ -651,6 +746,34 @@ export function MemoryKnowledgeSettings() {
                   </div>
                 ))
               )}
+            </div>
+          )}
+          {inspectedDoc && (
+            <div className="space-y-2 rounded-lg border border-border bg-background p-3 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-medium text-foreground">
+                  Chunks: {inspectedDoc.title} ({inspectedDoc.chunks.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setInspectedDoc(null)}
+                  className="rounded border border-border px-2 py-0.5 text-[10px] text-muted-foreground hover:text-foreground"
+                >
+                  Close
+                </button>
+              </div>
+              <div className="max-h-56 space-y-2 overflow-y-auto">
+                {inspectedDoc.chunks.map((chunk) => (
+                  <div key={chunk.chunk_id} className="rounded border border-border/70 bg-input p-2">
+                    <div className="font-mono text-[10px] text-accent">
+                      {chunk.citation_label} (chunk #{chunk.chunk_index})
+                    </div>
+                    <pre className="mt-1 whitespace-pre-wrap font-mono text-[11px] text-foreground">
+                      {chunk.content}
+                    </pre>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
         </div>

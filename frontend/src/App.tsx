@@ -24,6 +24,7 @@ import { shouldLogChatDebug } from "@/chat-debug";
 import { extractLatestUserText } from "@/lib/chat-request";
 import { sessionStore } from "@/lib/session-store";
 import { chatStore } from "@/lib/chat-store";
+import { composerContextStore } from "@/lib/composer-context-store";
 import { preferencesStore } from "@/lib/preferences-store";
 import { ensureCsrfToken } from "@/lib/security";
 import { planStore } from "@/lib/plan-store";
@@ -205,12 +206,14 @@ function ChatApp() {
             );
             const sessionId = sessionStore.getSnapshot().currentId ?? undefined;
             const prefSnapshot = preferencesStore.getSnapshot();
+            const contextRefs = composerContextStore.consumeRefs();
             chatStore.clearActiveRun();
 
             if (shouldLogChatDebug({ hostname: window.location.hostname })) {
               console.debug("[chat] prepare request", {
                 sessionId,
                 messageCount: messages.length,
+                contextRefCount: contextRefs.length,
                 preview: latestMessage.slice(0, 120),
               });
             }
@@ -221,6 +224,7 @@ function ChatApp() {
                 session_id: sessionId,
                 ...(prefSnapshot.selectedModel ? { model: prefSnapshot.selectedModel } : {}),
                 ...(prefSnapshot.planningMode ? { planning_mode: prefSnapshot.planningMode } : {}),
+                ...(contextRefs.length > 0 ? { context_refs: contextRefs } : {}),
               },
             };
           } catch (error) {

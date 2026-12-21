@@ -157,6 +157,7 @@ JSON 合约：
 | `memory.context_response_reserve_tokens` | `MULTICLAW_MEMORY__CONTEXT_RESPONSE_RESERVE_TOKENS` | int / `4096` / `>=256` | 响应预算 |
 | `memory.context_l1_ratio` | `MULTICLAW_MEMORY__CONTEXT_L1_RATIO` | float / `0.6` / `0<value<1` | 上下文预算 |
 | `memory.auto_distill_enabled` | `MULTICLAW_MEMORY__AUTO_DISTILL_ENABLED` | bool / `true` | 对话完成后自动提炼长期记忆 |
+| `memory.llm_distill_enabled` | `MULTICLAW_MEMORY__LLM_DISTILL_ENABLED` | bool / `true` | 启用模型辅助语义提炼与冲突合并 |
 
 没有显式 Pydantic 边界的数值仍应保持正值和业务合理范围；配置模型不会替部署方推断模型真实 context window。
 

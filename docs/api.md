@@ -71,6 +71,7 @@ mock 邮件模式只跳过 provider 调用，不返回验证码，因此适合�
 - `session_id`，兼容字段 `id`；两者都不提供时创建新 session。
 - `model`：可选模型 ID（须在已配置模型目录中，否则返回 `422`）；省略时依次使用租户偏好 `default_model` 与部署默认模型。
 - `planning_mode`：`never`、`auto` 或 `always`；省略时依次使用租户偏好 `default_planning_mode` 与部署配置。消息的 `plan:` 前缀优先强制请求计划。
+- `context_refs`：可选上下文引用列表（最多 12 项，`kind` 为 `file`、`doc` 或 `skill`；`file` 支持 `start_line`/`end_line` 行号切片并强制经过工作区安全路径校验与脱敏）。
 
 服务在返回流之前完成 session 作用域检查、用户消息持久化、runtime acquire、run lease 与初始 checkpoint 写入。并发超过租户 run 配额返回 `429`；runtime 容量或可用性不足返回 `503`，可能带 `Retry-After`。
 
@@ -85,6 +86,7 @@ mock 邮件模式只跳过 provider 调用，不返回验证码，因此适合�
 
 - `text-start` / `text-delta` / `text-end`；
 - `reasoning-start` / `reasoning-delta` / `reasoning-end`；
+- `data-context-recall`（包含本轮注入的 `pinned`、`memories` 与 `knowledge` 引用溯源并持久化至助手消息 `parts`）；
 - `tool-input-available`、`tool-output-available`、`tool-output-error`；
 - `tool-approval-request`；
 - transient `data-event`，包含精确 tenant/workspace/session/run 作用域和已脱敏数据；
@@ -150,24 +152,27 @@ mock 邮件模式只跳过 provider 调用，不返回验证码，因此适合�
 |---|---|---|
 | `GET /api/memories` | 无 | 列出工作区长期记忆条目 |
 | `POST /api/memories` | CSRF | 创建长期记忆条目（禁止使用内部系统类型） |
-| `POST /api/memories/distill` | CSRF | 从指定会话或文本中提炼并去重写入长期记忆（偏好与事实） |
-| `PATCH /api/memories/{memory_id}` | CSRF | 更新长期记忆内容、类型或 metadata |
+| `POST /api/memories/distill` | CSRF | 从指定会话或文本中提炼、冲突消解并去重写入长期记忆（可选模型辅助语义合并） |
+| `PATCH /api/memories/{memory_id}` | CSRF | 更新长期记忆内容、类型、`pinned` 状态或 metadata |
 | `DELETE /api/memories/{memory_id}` | CSRF | 删除长期记忆条目 |
 | `GET /api/knowledge/collections` | 无 | 列出知识库集合 |
 | `POST /api/knowledge/collections` | CSRF | 创建知识库集合 |
 | `DELETE /api/knowledge/collections/{collection_id}` | CSRF | 删除集合及其文档与切片 |
 | `GET /api/knowledge/collections/{collection_id}/documents` | 无 | 列出集合内已索引文档 |
+| `GET /api/knowledge/documents?q=...` | 无 | 跨集合检索当前工作区已索引文档列表 |
+| `GET /api/knowledge/documents/{document_id}/chunks` | 无 | 读取指定文档的切片与起止行号信息 |
 | `POST /api/knowledge/collections/{collection_id}/documents` | CSRF | 写入并切片文档（按内容 SHA-256 去重；若配置 embedding 则同时生成向量） |
 | `POST /api/knowledge/collections/{collection_id}/upload` | CSRF | 上传并解析富文本文档（PDF、DOCX、HTML、CSV/TSV、JSON、Markdown、文本与代码） |
 | `POST /api/knowledge/collections/{collection_id}/index-workspace` | CSRF | 按 glob 索引当前工作区支持格式的文档与代码（强制跳过 `.git`、`.env*` 与工作区外符号链接） |
 | `POST /api/knowledge/search` | CSRF | 混合检索（中英文分词 BM25 + 余弦向量 RRF 融合 + 二阶段重排与行号引用溯源 `citations`） |
 
-## 工作区文件浏览与审计日志
+## 工作区文件浏览、Diff 与审计日志
 
 | 方法与路径 | 额外要求 | 语义 |
 |---|---|---|
 | `GET /api/workspace/files` | 无 | 只读列出当前工作区文件树（强制过滤 `.git`、`.env*` 及工作区外符号链接） |
-| `GET /api/workspace/file?path=...` | 无 | 只读预览工作区文本文件内容（限制在当前工作区内并经敏感信息脱敏；拒绝二进制文件） |
+| `GET /api/workspace/file?path=...&start_line=...&end_line=...` | 无 | 只读预览工作区文本文件内容与可选行范围（限制在当前工作区内并经敏感信息脱敏；拒绝二进制文件） |
+| `GET /api/workspace/diff?path=...` | 无 | 只读返回当前工作区 Git 分支、变更文件与脱敏后的 Unified Diff（强制跳过 `.git` 与 `.env*`） |
 | `GET /api/audit-logs?event_type=...&limit=...` | 无 | 列出当前作用域最近脱敏审计日志 |
 
 ## 协作接口

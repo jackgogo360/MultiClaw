@@ -206,7 +206,7 @@ class MultiClawAgent(ToolCallAgent):
             raise RuntimeError("tool_batch_executor is not initialized")
         return executor
 
-    async def _build_context(self, request: ContextRequest) -> list[dict[str, Any]]:
+    async def _build_context_with_report(self, request: ContextRequest):
         result = await self.context_builder.build_with_report(request)
         logger.info(
             "context_budget used=%s dropped=%s limit=%d reserve=%d",
@@ -215,7 +215,11 @@ class MultiClawAgent(ToolCallAgent):
             result.report.limit_tokens,
             result.report.reserved_response_tokens,
         )
-        return result.messages
+        return result.messages, result.report
+
+    async def _build_context(self, request: ContextRequest) -> list[dict[str, Any]]:
+        messages, _ = await self._build_context_with_report(request)
+        return messages
 
     @staticmethod
     def _build_tool_call_specs(calls: list[dict[str, Any]]) -> list[ToolCallSpec]:
@@ -688,6 +692,9 @@ class MultiClawAgent(ToolCallAgent):
         fallback_models: list[str] | None = None,
         disabled_mcp_servers: set[str] | None = None,
         disabled_skills: set[str] | None = None,
+        pinned_context: list[tuple[str, str]] | None = None,
+        pinned_ref_summaries: list[dict[str, Any]] | None = None,
+        pinned_skills: list[str] | None = None,
     ) -> AsyncIterator[dict[str, Any]]:
         del run_lease, workflow_recovery
         logger.info("handle_message_stream: %r", user_input[:80])
@@ -717,21 +724,41 @@ class MultiClawAgent(ToolCallAgent):
                 for s in activated:
                     yield {"type": "skill", "name": s.name, "active": True}
 
+            for skill_name in pinned_skills or []:
+                if skill_name not in blocked_skills:
+                    body = self.skill_manager.invoke(skill_name, "")
+                    if body is not None:
+                        yield {"type": "skill", "name": skill_name, "active": True}
+
             skill_prompts = [
                 (name, body)
                 for name, body in self.skill_manager.get_active_skill_prompts()
                 if name not in blocked_skills
             ]
 
-            messages = await self._build_context(
+            messages, context_report = await self._build_context_with_report(
                 ContextRequest(
                     system_prompt=self.settings.agent.system_prompt,
                     user_input=user_msg,
                     context=context,
                     context_window_limit=self.settings.memory.context_window_limit,
                     skill_prompts=skill_prompts,
+                    pinned_context=list(pinned_context or []),
                 )
             )
+            recalled_items = list(getattr(context_report, "recalled_items", ()) or ())
+            recalled_memories = [item for item in recalled_items if item.get("kind") == "memory"]
+            recalled_knowledge = [item for item in recalled_items if item.get("kind") == "knowledge"]
+            pinned_list = list(pinned_ref_summaries or [])
+            if pinned_list or recalled_memories or recalled_knowledge:
+                yield {
+                    "type": "context_recall",
+                    "data": {
+                        "pinned": pinned_list,
+                        "memories": recalled_memories,
+                        "knowledge": recalled_knowledge,
+                    },
+                }
             next_turn_index = (
                 persisted_user_turn_index
                 if persisted_user_turn_index is not None

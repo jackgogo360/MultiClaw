@@ -8,7 +8,13 @@ import {
   useAuiState,
   makeAssistantDataUI,
 } from "@assistant-ui/react";
-import type { PlanReference, PlanningMode } from "@/lib/api";
+import type {
+  ChatContextRef,
+  ContextRecallItem,
+  ContextRecallPayload,
+  PlanReference,
+  PlanningMode,
+} from "@/lib/api";
 import { runApi, sessionApi } from "@/lib/api";
 import { artifactStore, type PreviewArtifact } from "@/lib/artifact-store";
 import { chatStore } from "@/lib/chat-store";
@@ -18,6 +24,7 @@ import { PlanCard } from "@/components/plan/PlanCard";
 import { MarkdownTextPrimitive } from "@assistant-ui/react-markdown";
 import remarkGfm from "remark-gfm";
 import { ToolFallback } from "./tool-fallback";
+import { ComposerContextBar } from "./ComposerContextBar";
 
 type ToolLikePart = {
   type?: string;
@@ -28,6 +35,77 @@ type ToolLikePart = {
 const PlanCreatedUI = makeAssistantDataUI<PlanReference>({
   name: "plan-created",
   render: ({ data }) => <PlanCard reference={data} />,
+});
+
+const ContextRecallUI = makeAssistantDataUI<ContextRecallPayload>({
+  name: "context-recall",
+  render: ({ data }) => {
+    const pinned: ChatContextRef[] = Array.isArray(data?.pinned) ? data.pinned : [];
+    const memories: ContextRecallItem[] = Array.isArray(data?.memories) ? data.memories : [];
+    const knowledge: ContextRecallItem[] = Array.isArray(data?.knowledge) ? data.knowledge : [];
+    const total = pinned.length + memories.length + knowledge.length;
+    if (total === 0) return null;
+
+    return (
+      <details className="mb-2 rounded-lg border border-border/70 bg-background/70 px-2.5 py-1.5 text-[11px] text-muted-foreground">
+        <summary className="cursor-pointer select-none font-medium text-foreground/90">
+          Context Used · {total} ({pinned.length} pinned · {memories.length} memories · {knowledge.length} citations)
+        </summary>
+        <div className="mt-2 space-y-1.5">
+          {pinned.length > 0 && (
+            <div className="flex flex-wrap gap-1">
+              {pinned.map((item, idx) =>
+                item.kind === "file" ? (
+                  <button
+                    key={`${item.kind}:${item.ref_id}:${idx}`}
+                    type="button"
+                    onClick={() => artifactStore.openFile(item.ref_id, item.start_line, item.end_line)}
+                    className="rounded border border-accent/40 bg-accent/10 px-1.5 py-0.5 font-mono text-[10px] text-accent hover:bg-accent/20"
+                  >
+                    @{item.label || item.ref_id}
+                  </button>
+                ) : (
+                  <span
+                    key={`${item.kind}:${item.ref_id}:${idx}`}
+                    className="rounded border border-border bg-elevated px-1.5 py-0.5 font-mono text-[10px] text-foreground"
+                  >
+                    {item.label || item.ref_id}
+                  </span>
+                )
+              )}
+            </div>
+          )}
+          {memories.map((mem, idx) => (
+            <div key={mem.id || idx} className="rounded border border-border/60 bg-input px-2 py-1">
+              <span className="mr-1.5 rounded bg-elevated px-1 py-0.5 text-[10px] text-accent">
+                {mem.pinned ? "★ " : ""}
+                {mem.type || "memory"}
+              </span>
+              <span className="text-foreground/90">{mem.preview}</span>
+            </div>
+          ))}
+          {knowledge.map((cit, idx) => (
+            <div key={cit.id || idx} className="rounded border border-border/60 bg-input px-2 py-1">
+              {cit.source_path ? (
+                <button
+                  type="button"
+                  onClick={() => artifactStore.openFile(cit.source_path!, cit.start_line, cit.end_line)}
+                  className="mr-1.5 font-mono text-[10px] text-accent hover:underline"
+                >
+                  [{idx + 1}] {cit.label}
+                </button>
+              ) : (
+                <span className="mr-1.5 font-mono text-[10px] text-accent">
+                  [{idx + 1}] {cit.label}
+                </span>
+              )}
+              <span className="text-foreground/80">{cit.preview}</span>
+            </div>
+          ))}
+        </div>
+      </details>
+    );
+  },
 });
 
 function ToolGroupBlock({
@@ -444,6 +522,7 @@ export function Thread({
   return (
     <ThreadPrimitive.Root className="flex h-full flex-col bg-surface text-foreground">
       <PlanCreatedUI />
+      <ContextRecallUI />
       <ChatStatusBar chatError={chatError} requestState={requestState} />
       <ThreadPrimitive.Viewport className="flex-1 overflow-y-auto px-4 py-6">
         <ThreadPrimitive.Empty>
@@ -513,6 +592,7 @@ export function Thread({
       </ThreadPrimitive.Viewport>
 
       <ComposerPrimitive.Root className="border-t border-border bg-surface p-4">
+        <ComposerContextBar />
         <ComposerPrimitive.Input
           autoFocus
           placeholder="Type a message..."
