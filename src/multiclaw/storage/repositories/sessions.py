@@ -44,13 +44,27 @@ def _message_parts(metadata_json: object) -> list[dict[str, object]]:
         return []
     accepted: list[dict[str, object]] = []
     for part in parts:
-        if not isinstance(part, dict) or part.get("type") != "data-plan-created":
+        if not isinstance(part, dict):
             continue
-        try:
-            reference = PlanReference.model_validate(part.get("data"))
-        except ValidationError:
-            continue
-        accepted.append({"type": "data-plan-created", "data": reference.model_dump(mode="json")})
+        part_type = part.get("type")
+        if part_type == "data-plan-created":
+            try:
+                reference = PlanReference.model_validate(part.get("data"))
+            except ValidationError:
+                continue
+            accepted.append({"type": "data-plan-created", "data": reference.model_dump(mode="json")})
+        elif part_type == "data-context-recall" and isinstance(part.get("data"), dict):
+            raw_data = part["data"]
+            accepted.append(
+                {
+                    "type": "data-context-recall",
+                    "data": {
+                        "pinned": list(raw_data.get("pinned", [])) if isinstance(raw_data.get("pinned"), list) else [],
+                        "memories": list(raw_data.get("memories", [])) if isinstance(raw_data.get("memories"), list) else [],
+                        "knowledge": list(raw_data.get("knowledge", [])) if isinstance(raw_data.get("knowledge"), list) else [],
+                    },
+                }
+            )
     safe = redact({"parts": accepted})
     return safe.get("parts", []) if isinstance(safe, dict) else []
 

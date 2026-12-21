@@ -51,6 +51,19 @@ export function ChatView({
           <button
             type="button"
             onClick={() =>
+              drawer.mode === "diff" ? artifactStore.close() : artifactStore.openDiff()
+            }
+            className={`rounded border px-2.5 py-1 text-xs ${
+              drawer.mode === "diff"
+                ? "border-accent bg-accent/15 text-accent"
+                : "border-border text-muted-foreground hover:border-accent hover:text-accent"
+            }`}
+          >
+            Git Diff
+          </button>
+          <button
+            type="button"
+            onClick={() =>
               drawer.mode === "artifact"
                 ? artifactStore.close()
                 : artifactStore.openArtifact(

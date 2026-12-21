@@ -45,6 +45,7 @@ class MemoryUpdateRequest(BaseModel):
     content: str | None = Field(default=None, min_length=1, max_length=16_000)
     type: str | None = Field(default=None, min_length=1, max_length=64)
     metadata: dict[str, Any] | None = None
+    pinned: bool | None = None
 
 
 class CollectionCreateRequest(BaseModel):
@@ -180,11 +181,19 @@ async def update_memory(
     uow: TenantUnitOfWork = Depends(tenant_uow),
 ):
     entry_type = _validate_memory_type(body.type) if body.type is not None else None
+    merged_metadata = body.metadata
+    if body.pinned is not None:
+        existing = await uow.memory.get(memory_id, None)
+        if existing is None:
+            raise HTTPException(status_code=404, detail="Memory not found")
+        base_meta = dict(existing.metadata if merged_metadata is None else merged_metadata)
+        base_meta["pinned"] = body.pinned
+        merged_metadata = base_meta
     updated = await uow.memory.update_long_term(
         memory_id,
         content=None if body.content is None else body.content.strip(),
         entry_type=entry_type,
-        metadata=body.metadata,
+        metadata=merged_metadata,
     )
     if updated is None:
         raise HTTPException(status_code=404, detail="Memory not found")
@@ -205,11 +214,45 @@ async def delete_memory(
 class MemoryDistillRequest(BaseModel):
     session_id: str | None = Field(default=None, max_length=64)
     text: str | None = Field(default=None, max_length=32_000)
+    use_llm: bool = True
+
+
+async def _resolve_distill_router(
+    request: Request,
+    context: TenantContext,
+    uow: TenantUnitOfWork,
+):
+    settings = getattr(request.app.state, "settings", None)
+    if settings is None or not getattr(settings.memory, "llm_distill_enabled", True):
+        return None, None
+    override_router = getattr(request.app.state, "distill_router", None)
+    prefs = await uow.preferences.get() if hasattr(uow, "preferences") else None
+    model = (prefs.default_model if prefs is not None else None) or settings.llm.default_model
+    if override_router is not None:
+        return override_router, model
+    factory = getattr(request.app.state, "runtime_factory", None)
+    if factory is None or not hasattr(factory, "_build_router"):
+        return None, None
+    secret_entries = await uow.secrets.list_metadata()
+    has_key = any(e.provider_kind == "llm" and e.secret_name == "api_key" for e in secret_entries)
+    allow_platform = bool(getattr(getattr(settings, "secrets", None), "allow_platform_fallback", False))
+    has_platform_key = any(
+        isinstance(cfg, dict) and str(cfg.get("api_key", "")).strip()
+        for cfg in (getattr(settings.llm, "providers", {}) or {}).values()
+    )
+    if not has_key and not (allow_platform and has_platform_key):
+        return None, None
+    try:
+        return factory._build_router(context), model
+    except Exception:
+        return None, None
 
 
 @router.post("/memories/distill")
 async def distill_memories(
     body: MemoryDistillRequest,
+    request: Request,
+    context: TenantContext = Depends(tenant_context),
     uow: TenantUnitOfWork = Depends(tenant_uow),
 ):
     parts: list[str] = []
@@ -228,11 +271,17 @@ async def distill_memories(
     combined = "\n".join(parts).strip()
     if not combined:
         return {"distilled": [], "count": 0}
+    router_inst = None
+    model_name = None
+    if body.use_llm:
+        router_inst, model_name = await _resolve_distill_router(request, context, uow)
     saved = await distill_and_save_memories(
         uow,
         user_text=combined,
         session_id=body.session_id,
         max_entries=5,
+        router=router_inst,
+        model=model_name,
     )
     return {"distilled": [_memory_payload(item) for item in saved], "count": len(saved)}
 
@@ -282,6 +331,29 @@ async def list_collection_documents(
         raise HTTPException(status_code=404, detail="Collection not found")
     docs = await uow.knowledge.list_documents(collection_id)
     return {"documents": [_document_payload(item) for item in docs]}
+
+
+@router.get("/knowledge/documents")
+async def list_all_knowledge_documents(
+    q: str | None = Query(default=None, max_length=200),
+    limit: int = Query(default=50, ge=1, le=200),
+    uow: TenantUnitOfWork = Depends(tenant_uow),
+):
+    docs = await uow.knowledge.list_all_documents(query=q, limit=limit)
+    return {"documents": [_document_payload(item) for item in docs]}
+
+
+@router.get("/knowledge/documents/{document_id}/chunks")
+async def list_document_chunks(
+    document_id: str,
+    limit: int = Query(default=200, ge=1, le=500),
+    uow: TenantUnitOfWork = Depends(tenant_uow),
+):
+    doc = await uow.knowledge.get_document(document_id)
+    if doc is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+    chunks = await uow.knowledge.list_document_chunks(document_id, limit=limit)
+    return {"document": _document_payload(doc), "chunks": chunks}
 
 
 @router.post("/knowledge/collections/{collection_id}/documents", status_code=201)

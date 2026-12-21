@@ -160,6 +160,7 @@ class MemorySettings(BaseModel):
     context_response_reserve_tokens: int = Field(default=4096, ge=256)
     context_l1_ratio: float = Field(default=0.6, gt=0.0, lt=1.0)
     auto_distill_enabled: bool = True
+    llm_distill_enabled: bool = True
 
 
 class SandboxProfileNames(BaseModel):

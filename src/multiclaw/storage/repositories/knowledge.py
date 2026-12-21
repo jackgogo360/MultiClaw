@@ -356,6 +356,129 @@ class KnowledgeRepository:
             for row in rows
         ]
 
+    async def get_document(self, document_id: str) -> KnowledgeDocumentRecord | None:
+        row = (
+            await self._conn.execute(
+                select(knowledge_documents).where(
+                    knowledge_documents.c.tenant_id == self._context.tenant_id,
+                    knowledge_documents.c.workspace_id == self._context.workspace_id,
+                    knowledge_documents.c.document_id == document_id,
+                )
+            )
+        ).mappings().first()
+        if row is None:
+            return None
+        return KnowledgeDocumentRecord(
+            document_id=str(row["document_id"]),
+            collection_id=str(row["collection_id"]),
+            tenant_id=str(row["tenant_id"]),
+            workspace_id=str(row["workspace_id"]),
+            title=str(row["title"]),
+            source_path=None if row["source_path"] is None else str(row["source_path"]),
+            content_sha256=str(row["content_sha256"]),
+            chunk_count=int(row["chunk_count"]),
+            created_at=int(row["created_at"]),
+            updated_at=int(row["updated_at"]),
+        )
+
+    async def list_all_documents(
+        self,
+        *,
+        query: str | None = None,
+        limit: int = 100,
+    ) -> list[KnowledgeDocumentRecord]:
+        rows = (
+            await self._conn.execute(
+                select(knowledge_documents)
+                .where(
+                    knowledge_documents.c.tenant_id == self._context.tenant_id,
+                    knowledge_documents.c.workspace_id == self._context.workspace_id,
+                )
+                .order_by(knowledge_documents.c.updated_at.desc(), knowledge_documents.c.document_id.asc())
+                .limit(max(1, min(limit * 3 if query else limit, 300)))
+            )
+        ).mappings().all()
+        q = (query or "").strip().lower()
+        docs: list[KnowledgeDocumentRecord] = []
+        for row in rows:
+            title = str(row["title"])
+            source_path = None if row["source_path"] is None else str(row["source_path"])
+            if q and q not in title.lower() and (source_path is None or q not in source_path.lower()):
+                continue
+            docs.append(
+                KnowledgeDocumentRecord(
+                    document_id=str(row["document_id"]),
+                    collection_id=str(row["collection_id"]),
+                    tenant_id=str(row["tenant_id"]),
+                    workspace_id=str(row["workspace_id"]),
+                    title=title,
+                    source_path=source_path,
+                    content_sha256=str(row["content_sha256"]),
+                    chunk_count=int(row["chunk_count"]),
+                    created_at=int(row["created_at"]),
+                    updated_at=int(row["updated_at"]),
+                )
+            )
+            if len(docs) >= limit:
+                break
+        return docs
+
+    async def list_document_chunks(
+        self,
+        document_id: str,
+        *,
+        limit: int = 200,
+    ) -> list[dict[str, object]]:
+        rows = (
+            await self._conn.execute(
+                select(
+                    knowledge_chunks.c.chunk_id,
+                    knowledge_chunks.c.document_id,
+                    knowledge_chunks.c.collection_id,
+                    knowledge_chunks.c.chunk_index,
+                    knowledge_chunks.c.content,
+                    knowledge_documents.c.title.label("document_title"),
+                    knowledge_documents.c.source_path,
+                )
+                .select_from(
+                    knowledge_chunks.join(
+                        knowledge_documents,
+                        (knowledge_documents.c.tenant_id == knowledge_chunks.c.tenant_id)
+                        & (knowledge_documents.c.workspace_id == knowledge_chunks.c.workspace_id)
+                        & (knowledge_documents.c.document_id == knowledge_chunks.c.document_id),
+                    )
+                )
+                .where(
+                    knowledge_chunks.c.tenant_id == self._context.tenant_id,
+                    knowledge_chunks.c.workspace_id == self._context.workspace_id,
+                    knowledge_chunks.c.document_id == document_id,
+                )
+                .order_by(knowledge_chunks.c.chunk_index.asc())
+                .limit(max(1, min(limit, 500)))
+            )
+        ).mappings().all()
+        line_spans = _compute_chunk_line_spans(rows)
+        items: list[dict[str, object]] = []
+        for row in rows:
+            cid = str(row["chunk_id"])
+            start_line, end_line = line_spans.get(cid, (1, 1))
+            src = row["source_path"] or row["document_title"]
+            items.append(
+                {
+                    "chunk_id": cid,
+                    "document_id": str(row["document_id"]),
+                    "collection_id": str(row["collection_id"]),
+                    "document_title": str(row["document_title"]),
+                    "source_path": None if row["source_path"] is None else str(row["source_path"]),
+                    "chunk_index": int(row["chunk_index"]),
+                    "start_line": start_line,
+                    "end_line": end_line,
+                    "citation_label": f"{src}#L{start_line}-L{end_line}",
+                    "content": str(row["content"]),
+                }
+            )
+        return items
+
     async def upsert_document(
         self,
         *,

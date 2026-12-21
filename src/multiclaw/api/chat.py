@@ -4,15 +4,17 @@ import asyncio
 import inspect
 import logging
 from collections.abc import Iterable
-from typing import Any
+from pathlib import Path
+from typing import Any, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from multiclaw.api.dependencies import tenant_context, tenant_uow
 from multiclaw.api.preferences import configured_model_ids
+from multiclaw.tools._common import PathPolicy, VCS_DIRS
 from multiclaw.events import EventScope, ScopedEvent
 from multiclaw.memory import MemoryEntry, distill_and_save_memories
 from multiclaw.observability import increment_metric, record_plan_operation, record_trace_event
@@ -54,6 +56,14 @@ logger = logging.getLogger("multiclaw")
 router = APIRouter(prefix="/api")
 
 
+class ContextReferenceRequest(BaseModel):
+    kind: Literal["file", "doc", "skill"]
+    ref_id: str = Field(..., min_length=1, max_length=512)
+    label: str | None = Field(default=None, max_length=256)
+    start_line: int | None = Field(default=None, ge=1, le=50_000)
+    end_line: int | None = Field(default=None, ge=1, le=50_000)
+
+
 class ChatRequest(BaseModel):
     message: str | None = None
     session_id: str | None = None
@@ -61,6 +71,7 @@ class ChatRequest(BaseModel):
     messages: list[dict[str, Any]] | None = None
     planning_mode: PlanningMode | None = None
     model: str | None = None
+    context_refs: list[ContextReferenceRequest] = Field(default_factory=list, max_length=12)
 
 
 def normalize_planning_request(
@@ -147,6 +158,150 @@ def _accepts_keyword(signature: inspect.Signature, keyword: str) -> bool:
     )
 
 
+_MAX_CONTEXT_REF_TOTAL_CHARS = 24_000
+_MAX_CONTEXT_REF_ITEM_CHARS = 8_000
+_IGNORED_REF_DIRS = VCS_DIRS | {"node_modules", ".venv", "venv", "__pycache__", "dist", "build"}
+
+
+def _resolve_chat_workspace_root(request: Request, runtime: Any, context: TenantContext) -> Path | None:
+    ws_root = getattr(runtime, "workspace_root", None)
+    if ws_root is not None:
+        return Path(ws_root)
+    resolver = getattr(request.app.state, "workspace_resolver", None)
+    if resolver is not None:
+        return resolver.resolve(context, create=False)
+    factory = getattr(request.app.state, "runtime_factory", None)
+    resolver = getattr(factory, "workspace_resolver", None)
+    if resolver is not None:
+        return resolver.resolve(context, create=False)
+    base_root = getattr(request.app.state, "workspace_root", None)
+    if base_root is not None:
+        from multiclaw.tenancy import WorkspaceResolver
+
+        return WorkspaceResolver(Path(base_root)).resolve(context, create=False)
+    return None
+
+
+async def _resolve_context_refs(
+    refs: list[ContextReferenceRequest],
+    *,
+    request: Request,
+    runtime: Any,
+    context: TenantContext,
+    uow: TenantUnitOfWork,
+    disabled_skills: set[str],
+) -> tuple[list[tuple[str, str]], list[dict[str, Any]], list[str]]:
+    if not refs:
+        return [], [], []
+
+    pinned_context: list[tuple[str, str]] = []
+    pinned_summaries: list[dict[str, Any]] = []
+    pinned_skills: list[str] = []
+    remaining_chars = _MAX_CONTEXT_REF_TOTAL_CHARS
+
+    ws_root = _resolve_chat_workspace_root(request, runtime, context)
+    resolved_root = ws_root.resolve() if ws_root is not None and ws_root.exists() else None
+    policy = (
+        PathPolicy(
+            workspace_root=resolved_root,
+            deny_patterns=["*/.git/*", "*/.env", "*/.env.*"],
+        )
+        if resolved_root is not None
+        else None
+    )
+
+    for ref in refs:
+        if ref.kind == "skill":
+            skill_name = ref.ref_id.strip()
+            if not skill_name or skill_name in disabled_skills:
+                continue
+            if skill_name not in pinned_skills:
+                pinned_skills.append(skill_name)
+                pinned_summaries.append(
+                    {
+                        "kind": "skill",
+                        "ref_id": skill_name,
+                        "label": ref.label or f"/{skill_name}",
+                    }
+                )
+            continue
+
+        if ref.kind == "file":
+            if resolved_root is None or policy is None:
+                raise HTTPException(status_code=404, detail="Workspace not found")
+            candidate = (resolved_root / ref.ref_id.strip()).resolve()
+            try:
+                rel = candidate.relative_to(resolved_root)
+            except ValueError as exc:
+                raise HTTPException(status_code=403, detail="Access to referenced file is denied") from exc
+            if (
+                candidate.is_symlink()
+                or any(p in _IGNORED_REF_DIRS or p.startswith(".env") for p in rel.parts)
+                or policy.validate_read(candidate) is not None
+            ):
+                raise HTTPException(status_code=403, detail="Access to referenced file is denied")
+            if not candidate.exists() or not candidate.is_file():
+                raise HTTPException(status_code=404, detail="Referenced file not found")
+            raw_bytes = candidate.read_bytes()
+            if b"\x00" in raw_bytes:
+                raise HTTPException(status_code=415, detail="Binary file reference is not supported")
+            try:
+                text = raw_bytes.decode("utf-8")
+            except UnicodeDecodeError as exc:
+                raise HTTPException(status_code=415, detail="Non-UTF-8 file reference is not supported") from exc
+            lines = text.splitlines()
+            eff_start = ref.start_line or 1
+            eff_end = min(len(lines), ref.end_line or len(lines)) if lines else 0
+            if eff_start > 1 or (ref.end_line is not None and eff_end >= eff_start):
+                selected = "\n".join(
+                    f"{idx}: {lines[idx - 1]}"
+                    for idx in range(max(1, eff_start), max(eff_start, eff_end) + 1)
+                    if idx <= len(lines)
+                )
+                label = f"{rel.as_posix()}#L{eff_start}-L{eff_end}"
+            else:
+                selected = text
+                label = rel.as_posix()
+            safe_body = str(redact(selected))[: min(_MAX_CONTEXT_REF_ITEM_CHARS, max(0, remaining_chars))]
+            if safe_body:
+                remaining_chars -= len(safe_body)
+                pinned_context.append((label, safe_body))
+            pinned_summaries.append(
+                {
+                    "kind": "file",
+                    "ref_id": rel.as_posix(),
+                    "label": label,
+                    "start_line": ref.start_line,
+                    "end_line": ref.end_line,
+                }
+            )
+            continue
+
+        if ref.kind == "doc":
+            doc_id = ref.ref_id.strip()
+            doc = await uow.knowledge.get_document(doc_id)
+            if doc is None:
+                raise HTTPException(status_code=404, detail="Referenced document not found")
+            chunks = await uow.knowledge.list_document_chunks(doc_id, limit=6)
+            joined = "\n\n".join(
+                f"[{c['citation_label']}]\n{c['content']}" for c in chunks
+            )
+            label = doc.source_path or doc.title
+            safe_body = str(redact(joined))[: min(_MAX_CONTEXT_REF_ITEM_CHARS, max(0, remaining_chars))]
+            if safe_body:
+                remaining_chars -= len(safe_body)
+                pinned_context.append((label, safe_body))
+            pinned_summaries.append(
+                {
+                    "kind": "doc",
+                    "ref_id": doc_id,
+                    "label": label,
+                }
+            )
+
+    return pinned_context, pinned_summaries, pinned_skills
+
+
 async def iterate_message_stream(
     handler,
     user_input: str,
@@ -161,6 +316,9 @@ async def iterate_message_stream(
     fallback_models: list[str] | None = None,
     disabled_mcp_servers: list[str] | None = None,
     disabled_skills: list[str] | None = None,
+    pinned_context: list[tuple[str, str]] | None = None,
+    pinned_ref_summaries: list[dict[str, Any]] | None = None,
+    pinned_skills: list[str] | None = None,
 ):
     signature = inspect.signature(handler)
     kwargs = {"context": context}
@@ -182,6 +340,12 @@ async def iterate_message_stream(
         kwargs["disabled_mcp_servers"] = disabled_mcp_servers
     if _accepts_keyword(signature, "disabled_skills") and disabled_skills is not None:
         kwargs["disabled_skills"] = disabled_skills
+    if _accepts_keyword(signature, "pinned_context") and pinned_context is not None:
+        kwargs["pinned_context"] = pinned_context
+    if _accepts_keyword(signature, "pinned_ref_summaries") and pinned_ref_summaries is not None:
+        kwargs["pinned_ref_summaries"] = pinned_ref_summaries
+    if _accepts_keyword(signature, "pinned_skills") and pinned_skills is not None:
+        kwargs["pinned_skills"] = pinned_skills
     async for item in handler(user_input, **kwargs):
         yield item
 
@@ -236,6 +400,21 @@ async def _chat(
     )
     recent_messages = await session_memory.recent(limit=1, entry_type="chat_message")
     user_turn_index = (recent_messages[0].turn_index + 1) if recent_messages else 1
+    prefs = await uow.preferences.get() if hasattr(uow, "preferences") else None
+    disabled_skills = list(prefs.disabled_skills) if prefs is not None else []
+    pinned_context, pinned_ref_summaries, pinned_skills = await _resolve_context_refs(
+        req.context_refs,
+        request=request,
+        runtime=runtime,
+        context=context,
+        uow=uow,
+        disabled_skills=set(disabled_skills),
+    )
+    user_meta = (
+        {"parts": [{"type": "data-context-refs", "data": {"pinned": pinned_ref_summaries}}]}
+        if pinned_ref_summaries
+        else {}
+    )
     saved_user = await session_memory.save(
         MemoryEntry(
             content=message,
@@ -243,9 +422,9 @@ async def _chat(
             role="user",
             session_id=session.id,
             turn_index=user_turn_index,
+            metadata=user_meta,
         )
     )
-    prefs = await uow.preferences.get() if hasattr(uow, "preferences") else None
     # Source user turn is committed before any model call. This ID is used as
     # the durable Plan provenance reference.
     await uow.commit()
@@ -540,6 +719,7 @@ async def _chat(
                     terminal_persisted = False
                     fence_lost = False
                     awaiting_user_paused = False
+                    last_context_recall: dict[str, Any] | None = None
 
                     async def persist_terminal(status: RunStatus) -> None:
                         nonlocal terminal_persisted
@@ -643,6 +823,9 @@ async def _chat(
                                     fallback_models=effective_fallbacks,
                                     disabled_mcp_servers=disabled_mcp_servers,
                                     disabled_skills=disabled_skills,
+                                    pinned_context=pinned_context,
+                                    pinned_ref_summaries=pinned_ref_summaries,
+                                    pinned_skills=pinned_skills,
                                 ):
                                     await token_queue.put(item)
                             except Exception as exc:
@@ -712,6 +895,13 @@ async def _chat(
                                         text_part_id = uuid4().hex
                                         yield enc.text_start(text_part_id)
                                     yield enc.text_delta(text_part_id, item["content"])
+                                elif item["type"] == "context_recall":
+                                    raw_recall = item.get("data") if isinstance(item.get("data"), dict) else {}
+                                    safe_recall = redact(raw_recall)
+                                    last_context_recall = (
+                                        safe_recall if isinstance(safe_recall, dict) else dict(raw_recall)
+                                    )
+                                    yield enc.data_part("data-context-recall", last_context_recall)
                                 elif item["type"] == "done":
                                     done_data = item.get("data") if isinstance(item.get("data"), dict) else {}
                                     if done_data.get("state") == RunStatus.AWAITING_USER.value:
@@ -731,7 +921,19 @@ async def _chat(
                                     if fence_lost:
                                         continue
                                     await persist_terminal(RunStatus.COMPLETED)
-                                    if getattr(request.app.state.settings.memory, "auto_distill_enabled", True):
+                                    if last_context_recall is None and pinned_ref_summaries:
+                                        safe_pinned = redact({"pinned": pinned_ref_summaries, "memories": [], "knowledge": []})
+                                        last_context_recall = safe_pinned if isinstance(safe_pinned, dict) else {
+                                            "pinned": pinned_ref_summaries,
+                                            "memories": [],
+                                            "knowledge": [],
+                                        }
+                                        yield enc.data_part("data-context-recall", last_context_recall)
+
+                                    should_distill = getattr(
+                                        request.app.state.settings.memory, "auto_distill_enabled", True
+                                    )
+                                    if last_context_recall is not None or should_distill:
                                         try:
                                             async with TenantUnitOfWork(
                                                 request.app.state.database,
@@ -739,14 +941,62 @@ async def _chat(
                                                 planning_settings=request.app.state.settings.planning,
                                                 workflow_settings=request.app.state.settings.workflow,
                                             ) as mem_uow:
-                                                await distill_and_save_memories(
-                                                    mem_uow,
-                                                    user_text=message,
-                                                    assistant_text=str(item.get("content") or ""),
-                                                    session_id=session.id,
-                                                )
+                                                if last_context_recall is not None:
+                                                    recalled_mems = last_context_recall.get("memories")
+                                                    if isinstance(recalled_mems, list):
+                                                        mem_ids = [
+                                                            str(m["id"])
+                                                            for m in recalled_mems
+                                                            if isinstance(m, dict) and m.get("id")
+                                                        ]
+                                                        await mem_uow.memory.record_recalls(mem_ids)
+                                                    sess_mem = MemoryRepository(
+                                                        mem_uow.conn,
+                                                        context.for_session(session.id),
+                                                        request.app.state.database.dialect,
+                                                    )
+                                                    recent_chat = await sess_mem.recent(limit=4, entry_type="chat_message")
+                                                    target_assistant = next(
+                                                        (
+                                                            msg
+                                                            for msg in recent_chat
+                                                            if msg.role == "assistant" and msg.turn_index > user_turn_index
+                                                        ),
+                                                        None,
+                                                    )
+                                                    if target_assistant is not None:
+                                                        meta = dict(target_assistant.metadata)
+                                                        existing_parts = meta.get("parts")
+                                                        parts_list = list(existing_parts) if isinstance(existing_parts, list) else []
+                                                        if not any(
+                                                            isinstance(p, dict) and p.get("type") == "data-context-recall"
+                                                            for p in parts_list
+                                                        ):
+                                                            parts_list.append(
+                                                                {
+                                                                    "type": "data-context-recall",
+                                                                    "data": last_context_recall,
+                                                                }
+                                                            )
+                                                            meta["parts"] = parts_list
+                                                            await sess_mem.save(
+                                                                target_assistant.model_copy(update={"metadata": meta})
+                                                            )
+                                                if should_distill:
+                                                    await distill_and_save_memories(
+                                                        mem_uow,
+                                                        user_text=message,
+                                                        assistant_text=str(item.get("content") or ""),
+                                                        session_id=session.id,
+                                                        router=getattr(request.app.state, "distill_router", None),
+                                                        model=effective_model,
+                                                    )
                                         except Exception:
-                                            logger.debug("auto memory distillation skipped for session=%s", session.id, exc_info=True)
+                                            logger.debug(
+                                                "post-turn memory update skipped for session=%s",
+                                                session.id,
+                                                exc_info=True,
+                                            )
                                     for chunk in drain_event_queue():
                                         yield chunk
                                     for chunk in close_open_parts():

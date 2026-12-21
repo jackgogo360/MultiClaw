@@ -1,9 +1,10 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { workspaceApi, type WorkspaceFileEntry } from "@/lib/api";
+import { workspaceApi, type WorkspaceDiffResponse, type WorkspaceFileEntry } from "@/lib/api";
 import { artifactStore } from "@/lib/artifact-store";
+import { composerContextStore } from "@/lib/composer-context-store";
 
 export function WorkspaceArtifactDrawer() {
-  const { mode, artifact } = useSyncExternalStore(
+  const { mode, artifact, selectedFilePath, highlightStart, highlightEnd } = useSyncExternalStore(
     artifactStore.subscribe,
     artifactStore.getSnapshot,
     artifactStore.getSnapshot
@@ -11,8 +12,16 @@ export function WorkspaceArtifactDrawer() {
 
   const [entries, setEntries] = useState<WorkspaceFileEntry[]>([]);
   const [loadingFiles, setLoadingFiles] = useState(false);
-  const [selectedPath, setSelectedPath] = useState<string | null>(null);
+  const [activePath, setActivePath] = useState<string | null>(null);
   const [fileContent, setFileContent] = useState<string | null>(null);
+  const [selStart, setSelStart] = useState<number | null>(null);
+  const [selEnd, setSelEnd] = useState<number | null>(null);
+  const [pinnedNotice, setPinnedNotice] = useState<string | null>(null);
+
+  const [diffData, setDiffData] = useState<WorkspaceDiffResponse | null>(null);
+  const [loadingDiff, setLoadingDiff] = useState(false);
+  const [diffFilterPath, setDiffFilterPath] = useState<string | undefined>(undefined);
+
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -38,10 +47,64 @@ export function WorkspaceArtifactDrawer() {
     };
   }, [mode]);
 
+  useEffect(() => {
+    if (mode !== "files" || !selectedFilePath) return;
+    let cancelled = false;
+    void (async () => {
+      setLoadingFiles(true);
+      try {
+        const res = await workspaceApi.readFile(selectedFilePath);
+        if (!cancelled) {
+          setActivePath(selectedFilePath);
+          setFileContent(res.content);
+          setSelStart(highlightStart);
+          setSelEnd(highlightEnd ?? highlightStart);
+          setError(null);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : "Failed to load file preview.");
+        }
+      } finally {
+        if (!cancelled) setLoadingFiles(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, selectedFilePath, highlightStart, highlightEnd]);
+
+  useEffect(() => {
+    if (mode !== "diff") return;
+    let cancelled = false;
+    void (async () => {
+      setLoadingDiff(true);
+      try {
+        const res = await workspaceApi.getDiff(diffFilterPath);
+        if (!cancelled) {
+          setDiffData(res);
+          setError(null);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : "Failed to load workspace diff.");
+        }
+      } finally {
+        if (!cancelled) setLoadingDiff(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, diffFilterPath]);
+
   if (mode === "closed") return null;
 
   const handleOpenFile = async (path: string) => {
-    setSelectedPath(path);
+    setActivePath(path);
+    setSelStart(null);
+    setSelEnd(null);
+    setPinnedNotice(null);
     setLoadingFiles(true);
     setError(null);
     try {
@@ -68,23 +131,86 @@ export function WorkspaceArtifactDrawer() {
     }
   };
 
+  const handleRefreshDiff = async (targetPath?: string) => {
+    setLoadingDiff(true);
+    setError(null);
+    try {
+      const res = await workspaceApi.getDiff(targetPath);
+      setDiffData(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load workspace diff.");
+    } finally {
+      setLoadingDiff(false);
+    }
+  };
+
+  const handleLineClick = (lineNo: number, shiftKey: boolean) => {
+    if (shiftKey && selStart != null) {
+      setSelEnd(lineNo);
+    } else if (selStart === lineNo && selEnd === lineNo) {
+      setSelStart(null);
+      setSelEnd(null);
+    } else {
+      setSelStart(lineNo);
+      setSelEnd(lineNo);
+    }
+  };
+
+  const rangeStart = selStart != null && selEnd != null ? Math.min(selStart, selEnd) : selStart;
+  const rangeEnd = selStart != null && selEnd != null ? Math.max(selStart, selEnd) : selStart;
+
+  const handlePinFile = (withRange: boolean) => {
+    if (!activePath) return;
+    const lines = fileContent ? fileContent.split("\n") : [];
+    const s = withRange && rangeStart != null ? rangeStart : undefined;
+    const e = withRange && rangeEnd != null ? rangeEnd : undefined;
+    const snippetChars =
+      s != null && e != null
+        ? lines.slice(s - 1, e).join("\n").length
+        : (fileContent ?? "").length;
+    composerContextStore.addRef({
+      kind: "file",
+      ref_id: activePath,
+      label: s != null ? `${activePath}#L${s}-L${e ?? s}` : activePath,
+      start_line: s,
+      end_line: e,
+      estimated_tokens: Math.max(1, Math.ceil(snippetChars / 4)),
+    });
+    setPinnedNotice(
+      s != null ? `Pinned ${activePath}#L${s}-L${e ?? s} to chat` : `Pinned ${activePath} to chat`
+    );
+  };
+
+  const fileLines = fileContent !== null ? fileContent.split("\n") : [];
+
   return (
     <aside
       aria-label="Workspace and Artifact Drawer"
-      className="flex h-full w-[380px] shrink-0 flex-col border-l border-border bg-surface"
+      className="flex h-full w-[420px] shrink-0 flex-col border-l border-border bg-surface"
     >
-      <div className="flex items-center justify-between border-b border-border px-4 py-2.5">
-        <div className="flex items-center gap-1.5">
+      <div className="flex items-center justify-between border-b border-border px-3 py-2.5">
+        <div className="flex items-center gap-1">
           <button
             type="button"
             onClick={() => artifactStore.openFiles()}
-            className={`rounded-md px-2.5 py-1 text-xs ${
+            className={`rounded-md px-2 py-1 text-xs ${
               mode === "files"
                 ? "bg-accent text-background"
                 : "text-muted-foreground hover:bg-elevated hover:text-foreground"
             }`}
           >
-            Workspace Files
+            Files
+          </button>
+          <button
+            type="button"
+            onClick={() => artifactStore.openDiff()}
+            className={`rounded-md px-2 py-1 text-xs ${
+              mode === "diff"
+                ? "bg-accent text-background"
+                : "text-muted-foreground hover:bg-elevated hover:text-foreground"
+            }`}
+          >
+            Git Diff
           </button>
           <button
             type="button"
@@ -97,13 +223,13 @@ export function WorkspaceArtifactDrawer() {
                     content: "Select Preview on an HTML/SVG/Mermaid block in chat to inspect it here.",
                   })
             }
-            className={`rounded-md px-2.5 py-1 text-xs ${
+            className={`rounded-md px-2 py-1 text-xs ${
               mode === "artifact"
                 ? "bg-accent text-background"
                 : "text-muted-foreground hover:bg-elevated hover:text-foreground"
             }`}
           >
-            Artifact Preview
+            Preview
           </button>
         </div>
         <button
@@ -120,6 +246,12 @@ export function WorkspaceArtifactDrawer() {
         {error && (
           <div className="mb-3 rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-danger">
             {error}
+          </div>
+        )}
+
+        {pinnedNotice && (
+          <div className="mb-3 rounded-lg border border-accent/30 bg-accent/10 px-3 py-1.5 text-xs text-accent">
+            {pinnedNotice}
           </div>
         )}
 
@@ -143,7 +275,7 @@ export function WorkspaceArtifactDrawer() {
                 {loadingFiles ? "Loading files..." : "Workspace is empty."}
               </p>
             ) : (
-              <div className="max-h-56 space-y-1 overflow-y-auto rounded-lg border border-border bg-input p-2">
+              <div className="max-h-48 space-y-1 overflow-y-auto rounded-lg border border-border bg-input p-2">
                 {entries.map((entry) =>
                   entry.kind === "file" ? (
                     <button
@@ -151,7 +283,7 @@ export function WorkspaceArtifactDrawer() {
                       type="button"
                       onClick={() => void handleOpenFile(entry.path)}
                       className={`flex w-full items-center justify-between rounded px-2 py-1 text-left font-mono text-[11px] ${
-                        selectedPath === entry.path
+                        activePath === entry.path
                           ? "bg-accent/15 text-accent"
                           : "text-foreground hover:bg-elevated"
                       }`}
@@ -175,15 +307,173 @@ export function WorkspaceArtifactDrawer() {
               </div>
             )}
 
-            {selectedPath && fileContent !== null && (
-              <div className="space-y-1.5">
-                <div className="truncate font-mono text-[11px] font-medium text-accent">
-                  {selectedPath}
+            {activePath && fileContent !== null && (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <span className="truncate font-mono text-[11px] font-medium text-accent">
+                    {activePath}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {rangeStart != null && (
+                      <button
+                        type="button"
+                        onClick={() => handlePinFile(true)}
+                        className="rounded border border-accent/40 bg-accent/10 px-2 py-0.5 text-[11px] text-accent hover:bg-accent/20"
+                      >
+                        Pin L{rangeStart}-L{rangeEnd ?? rangeStart}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handlePinFile(false)}
+                      className="rounded border border-border px-2 py-0.5 text-[11px] text-foreground hover:border-accent hover:text-accent"
+                    >
+                      Pin File
+                    </button>
+                  </div>
                 </div>
-                <pre className="max-h-80 overflow-auto whitespace-pre-wrap rounded-lg border border-border bg-background p-3 font-mono text-[11px] text-foreground">
-                  {fileContent}
-                </pre>
+                <p className="text-[10px] text-muted-foreground">
+                  Click line numbers (Shift+click for range) to pin a snippet into chat.
+                </p>
+                <div className="max-h-96 overflow-auto rounded-lg border border-border bg-background font-mono text-[11px]">
+                  {fileLines.map((line, index) => {
+                    const lineNo = index + 1;
+                    const highlighted =
+                      rangeStart != null &&
+                      lineNo >= rangeStart &&
+                      lineNo <= (rangeEnd ?? rangeStart);
+                    return (
+                      <div
+                        key={lineNo}
+                        onClick={(e) => handleLineClick(lineNo, e.shiftKey)}
+                        className={`flex cursor-pointer px-2 py-0.5 ${
+                          highlighted ? "bg-accent/15" : "hover:bg-elevated/60"
+                        }`}
+                      >
+                        <span className="mr-3 w-8 shrink-0 select-none text-right text-[10px] text-muted-foreground">
+                          {lineNo}
+                        </span>
+                        <span className="whitespace-pre-wrap break-all text-foreground">
+                          {line || " "}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
+            )}
+          </div>
+        ) : mode === "diff" ? (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-medium text-muted-foreground">Git Changes</span>
+                {diffData?.branch && (
+                  <span className="rounded bg-elevated px-1.5 py-0.5 font-mono text-[10px] text-accent">
+                    {diffData.branch}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-1.5">
+                {diffFilterPath && (
+                  <button
+                    type="button"
+                    onClick={() => setDiffFilterPath(undefined)}
+                    className="rounded border border-border px-2 py-0.5 text-[11px] text-muted-foreground hover:text-foreground"
+                  >
+                    All Files
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void handleRefreshDiff(diffFilterPath)}
+                  disabled={loadingDiff}
+                  className="rounded border border-border px-2 py-0.5 text-[11px] text-foreground hover:bg-elevated"
+                >
+                  Refresh
+                </button>
+              </div>
+            </div>
+
+            {!diffData || loadingDiff ? (
+              <p className="text-xs text-muted-foreground">Loading git diff...</p>
+            ) : !diffData.is_git_repo ? (
+              <p className="text-xs text-muted-foreground">
+                Current workspace is not initialized as a git repository.
+              </p>
+            ) : (
+              <>
+                {diffData.files.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">Working tree is clean.</p>
+                ) : (
+                  <div className="max-h-40 space-y-1 overflow-y-auto rounded-lg border border-border bg-input p-2">
+                    {diffData.files.map((item) => (
+                      <div
+                        key={item.path}
+                        className="flex items-center justify-between gap-2 rounded px-2 py-1 text-[11px] hover:bg-elevated"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setDiffFilterPath(item.path)}
+                          className="flex min-w-0 flex-1 items-center gap-2 text-left font-mono"
+                        >
+                          <span className="shrink-0 rounded bg-elevated px-1 text-[10px] text-accent">
+                            {item.status}
+                          </span>
+                          <span className="truncate text-foreground">{item.path}</span>
+                        </button>
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => artifactStore.openFile(item.path)}
+                            className="rounded border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground hover:text-foreground"
+                          >
+                            View
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              composerContextStore.addRef({
+                                kind: "file",
+                                ref_id: item.path,
+                                label: item.path,
+                              });
+                              setPinnedNotice(`Pinned ${item.path} to chat`);
+                            }}
+                            className="rounded border border-border px-1.5 py-0.5 text-[10px] text-accent hover:border-accent"
+                          >
+                            Pin
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {diffData.diff && (
+                  <div className="max-h-96 overflow-auto rounded-lg border border-border bg-background p-2 font-mono text-[11px]">
+                    {diffData.diff.split("\n").map((line, idx) => {
+                      const cls = line.startsWith("+") && !line.startsWith("+++")
+                        ? "bg-green-500/10 text-green-400"
+                        : line.startsWith("-") && !line.startsWith("---")
+                          ? "bg-danger/10 text-danger"
+                          : line.startsWith("@@") || line.startsWith("diff --git")
+                            ? "text-accent"
+                            : "text-foreground/80";
+                      return (
+                        <div key={idx} className={`whitespace-pre-wrap break-all px-1 ${cls}`}>
+                          {line || " "}
+                        </div>
+                      );
+                    })}
+                    {diffData.truncated && (
+                      <div className="pt-2 text-[10px] text-muted-foreground">
+                        Diff output truncated at 256 KB.
+                      </div>
+                    )}
+                  </div>
+                )}
+              </>
             )}
           </div>
         ) : artifact ? (
