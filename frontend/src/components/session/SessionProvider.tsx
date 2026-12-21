@@ -1,4 +1,4 @@
-import { useEffect, useCallback, useRef, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useCallback, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { UIMessage } from "@ai-sdk/react";
 import { sessionApi } from "@/lib/api";
 import { planStore } from "@/lib/plan-store";
@@ -9,6 +9,7 @@ import { SessionContext } from "./session-context";
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const { userId, accountStatus } = useAuth();
+  const [searchQuery, setSearchQuery] = useState("");
   const state = useSyncExternalStore(
     sessionStore.subscribe,
     sessionStore.getSnapshot,
@@ -16,18 +17,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const lastResetVersion = useRef(state.resetVersion);
   const authScopeRef = useRef<string>(`${userId ?? "anonymous"}:${accountStatus ?? "none"}`);
 
-  const loadSessions = useCallback(async () => {
+  const loadSessions = useCallback(async (q = searchQuery) => {
     try {
-      const list = await sessionApi.list();
+      const list = await sessionApi.list(q ? { q } : undefined);
       sessionStore.replaceSessions(list);
     } catch {
       // Not authenticated or network error - silently handle
     }
-  }, []);
+  }, [searchQuery]);
 
   useEffect(() => {
-    loadSessions();
-  }, [loadSessions]);
+    void loadSessions(searchQuery);
+  }, [loadSessions, searchQuery]);
 
   useEffect(() => {
     const nextScope = `${userId ?? "anonymous"}:${accountStatus ?? "none"}`;
@@ -138,14 +139,39 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     []
   );
 
+  const exportSession = useCallback(
+    async (id: string, format: "markdown" | "json" = "markdown") => {
+      try {
+        const content = await sessionApi.exportSession(id, format);
+        const ext = format === "json" ? "json" : "md";
+        const mime = format === "json" ? "application/json" : "text/markdown";
+        const blob = new Blob([content], { type: `${mime};charset=utf-8` });
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = `session-${id}.${ext}`;
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        URL.revokeObjectURL(url);
+      } catch {
+        // Silently handle export failure
+      }
+    },
+    []
+  );
+
   return (
     <SessionContext.Provider
       value={{
         sessions: state.sessions,
         currentId: state.currentId,
+        searchQuery,
+        setSearchQuery,
         switchSession,
         createSession,
         deleteSession,
+        exportSession,
       }}
     >
       {children}

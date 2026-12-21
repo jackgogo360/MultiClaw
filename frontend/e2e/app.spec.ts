@@ -57,6 +57,11 @@ test("authenticated chat, model/planning selection, settings tabs, and plan card
   await settingsDialog.getByLabel("Memory content").fill("Always run pytest before commit");
   await settingsDialog.getByRole("button", { name: "Add Memory" }).click();
   await expect(settingsDialog.getByText("Always run pytest before commit")).toBeVisible();
+  await settingsDialog.getByRole("button", { name: "Edit" }).first().click();
+  await settingsDialog.getByLabel("Edit memory content").fill("Always run pytest and lint");
+  await settingsDialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(settingsDialog.getByText("Always run pytest and lint")).toBeVisible();
+  await settingsDialog.getByRole("button", { name: "Distill Current Chat" }).click();
 
   await settingsDialog.getByRole("button", { name: "Permissions" }).click();
   await expect(
@@ -64,6 +69,11 @@ test("authenticated chat, model/planning selection, settings tabs, and plan card
   ).toBeVisible();
   await settingsDialog.getByRole("button", { name: "Add Rule" }).click();
   await expect(settingsDialog.getByText("Added allow rule for shell.")).toBeVisible();
+
+  await settingsDialog.getByRole("button", { name: "Audit Log" }).click();
+  await expect(
+    settingsDialog.getByRole("heading", { name: "Security & Execution Audit Log" })
+  ).toBeVisible();
 
   await settingsDialog.getByRole("button", { name: "Usage" }).click();
   await expect(settingsDialog.getByText("Usage by Model")).toBeVisible();
@@ -87,6 +97,18 @@ test("authenticated chat, model/planning selection, settings tabs, and plan card
   await page.getByRole("button", { name: "Inspect Trace" }).click();
   await expect(page.getByLabel("Run trace timeline")).toBeVisible();
 
+  // 5b. Open Workspace Files drawer & test chat search
+  await page.getByRole("button", { name: "Workspace Files" }).click();
+  const wsDrawer = page.getByRole("complementary", { name: "Workspace and Artifact Drawer" });
+  await expect(wsDrawer).toBeVisible();
+  await wsDrawer.getByLabel("Close drawer").click();
+  await expect(wsDrawer).toBeHidden();
+
+  const searchInput = page.getByLabel("Search chats");
+  await searchInput.fill("Hello MultiClaw");
+  await expect(page.getByText("Hello MultiClaw").first()).toBeVisible();
+  await searchInput.fill("");
+
   // 6. Switch planning mode to Always -> generate PlanCard -> Approve plan
   await planningSelect.selectOption("always");
   await composerInput.fill("Run planned verification");
@@ -99,7 +121,7 @@ test("authenticated chat, model/planning selection, settings tabs, and plan card
   await planCard.getByRole("button", { name: "Approve" }).click();
   await expect(planCard.getByText("Latest run: completed")).toBeVisible();
 
-  // 7. Open Automations dialog and exercise Triggers, Webhooks, and Notification Channels
+  // 7. Open Automations dialog and exercise Triggers (including Edit), Webhooks, and Notification Channels
   await page.getByRole("button", { name: "Automations" }).click();
   const automationsDialog = page.getByRole("dialog", { name: "Automations" });
   await expect(automationsDialog).toBeVisible();
@@ -110,6 +132,12 @@ test("authenticated chat, model/planning selection, settings tabs, and plan card
   await automationsDialog.getByRole("button", { name: "Add Trigger" }).click();
   await expect(
     automationsDialog.getByText('Created scheduled trigger "Nightly Regression".')
+  ).toBeVisible();
+  await automationsDialog.getByRole("button", { name: "Edit" }).first().click();
+  await automationsDialog.getByLabel("Edit trigger name").fill("Nightly Regression v2");
+  await automationsDialog.getByRole("button", { name: "Save Changes" }).click();
+  await expect(
+    automationsDialog.getByText('Updated trigger "Nightly Regression v2".')
   ).toBeVisible();
   await automationsDialog.getByRole("button", { name: "Delete" }).first().click();
 

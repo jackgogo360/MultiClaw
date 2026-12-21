@@ -867,6 +867,8 @@ from multiclaw.api.collaboration import router as collaboration_router
 app.include_router(collaboration_router)
 from multiclaw.api.automations import router as automations_router
 app.include_router(automations_router)
+from multiclaw.api.workspace import router as workspace_router
+app.include_router(workspace_router)
 
 
 def _runtime_error_response(retry_after_seconds: int) -> JSONResponse:

@@ -153,6 +153,47 @@ class KnowledgeSearchHit:
     score: float
     bm25_score: float
     vector_score: float | None = None
+    start_line: int | None = None
+    end_line: int | None = None
+    citation_label: str = ""
+    rerank_score: float = 0.0
+
+
+def _compute_chunk_line_spans(rows) -> dict[str, tuple[int, int]]:
+    by_doc: dict[str, list[tuple[int, str, str]]] = {}
+    for row in rows:
+        doc_id = str(row["document_id"])
+        by_doc.setdefault(doc_id, []).append(
+            (int(row["chunk_index"]), str(row["chunk_id"]), str(row["content"]))
+        )
+    spans: dict[str, tuple[int, int]] = {}
+    for doc_chunks in by_doc.values():
+        doc_chunks.sort(key=lambda item: item[0])
+        cursor_line = 1
+        for _chunk_index, chunk_id, chunk_text in doc_chunks:
+            normalized = chunk_text.replace("\r\n", "\n")
+            line_count = normalized.count("\n") + 1
+            start_line = cursor_line
+            end_line = start_line + max(0, line_count - 1)
+            spans[chunk_id] = (start_line, end_line)
+            cursor_line = end_line + 1
+    return spans
+
+
+def _format_citation_label(
+    *,
+    document_title: str,
+    source_path: str | None,
+    chunk_index: int,
+    start_line: int | None,
+    end_line: int | None,
+) -> str:
+    anchor = source_path or document_title
+    if start_line is not None and end_line is not None:
+        if start_line == end_line:
+            return f"{anchor}:L{start_line}"
+        return f"{anchor}:L{start_line}-{end_line}"
+    return f"{anchor}#chunk-{chunk_index + 1}"
 
 
 @dataclass(slots=True)
@@ -505,6 +546,8 @@ class KnowledgeRepository:
         if not rows:
             return []
 
+        line_spans = _compute_chunk_line_spans(rows)
+
         # BM25 lexical scoring
         tokenized_docs: list[list[str]] = [tokenize_text(str(r["content"])) for r in rows]
         total_docs = len(tokenized_docs)
@@ -578,22 +621,65 @@ class KnowledgeRepository:
                 fused.append((idx, rrf_score))
 
         fused.sort(key=lambda item: (item[1], bm25_scores[item[0]]), reverse=True)
-        hits: list[KnowledgeSearchHit] = []
-        for idx, score in fused[: max(1, top_k)]:
+        rerank_pool = fused[: max(top_k * 3, 15)]
+        max_rrf = max((item[1] for item in rerank_pool), default=1.0) or 1.0
+        clean_query_lower = query.strip().lower()
+        reranked: list[tuple[int, float, float]] = []
+        for idx, rrf_score in rerank_pool:
             row = rows[idx]
+            content_str = str(row["content"])
+            content_lower = content_str.lower()
+            title_lower = str(row["document_title"]).lower()
+            doc_term_set = set(tokenized_docs[idx])
+            coverage = (
+                sum(1 for term in unique_query_terms if term in doc_term_set)
+                / len(unique_query_terms)
+                if unique_query_terms
+                else 0.0
+            )
+            phrase_boost = 0.25 if (clean_query_lower and clean_query_lower in content_lower) else 0.0
+            title_boost = 0.15 if (clean_query_lower and clean_query_lower in title_lower) else 0.0
+            rerank_score = 0.6 * (rrf_score / max_rrf) + 0.25 * coverage + phrase_boost + title_boost
+            reranked.append((idx, rrf_score, rerank_score))
+
+        reranked.sort(
+            key=lambda item: (item[2], item[1], bm25_scores[item[0]]),
+            reverse=True,
+        )
+
+        hits: list[KnowledgeSearchHit] = []
+        for idx, rrf_score, rerank_score in reranked[: max(1, top_k)]:
+            row = rows[idx]
+            chunk_id = str(row["chunk_id"])
+            chunk_text = str(row["content"])
+            doc_title = str(row["document_title"])
+            src_path = None if row["source_path"] is None else str(row["source_path"])
+            chunk_idx = int(row["chunk_index"])
+            start_line, end_line = line_spans.get(chunk_id, (None, None))
+            citation_label = _format_citation_label(
+                document_title=doc_title,
+                source_path=src_path,
+                chunk_index=chunk_idx,
+                start_line=start_line,
+                end_line=end_line,
+            )
             hits.append(
                 KnowledgeSearchHit(
                     chunk_id=str(row["chunk_id"]),
                     collection_id=str(row["collection_id"]),
                     collection_name=str(row["collection_name"]),
                     document_id=str(row["document_id"]),
-                    document_title=str(row["document_title"]),
-                    source_path=None if row["source_path"] is None else str(row["source_path"]),
-                    chunk_index=int(row["chunk_index"]),
-                    content=str(row["content"]),
-                    score=score,
+                    document_title=doc_title,
+                    source_path=src_path,
+                    chunk_index=chunk_idx,
+                    content=chunk_text,
+                    score=rrf_score,
                     bm25_score=bm25_scores[idx],
                     vector_score=vector_scores[idx],
+                    start_line=start_line,
+                    end_line=end_line,
+                    citation_label=citation_label,
+                    rerank_score=round(rerank_score, 4),
                 )
             )
         return hits

@@ -2,11 +2,13 @@ import { useEffect, useState } from "react";
 import {
   knowledgeApi,
   memoryApi,
+  type KnowledgeCitation,
   type KnowledgeCollection,
   type KnowledgeDocument,
   type KnowledgeSearchHit,
   type MemoryItem,
 } from "@/lib/api";
+import { sessionStore } from "@/lib/session-store";
 
 export function MemoryKnowledgeSettings() {
   const [memories, setMemories] = useState<MemoryItem[]>([]);
@@ -19,6 +21,8 @@ export function MemoryKnowledgeSettings() {
 
   const [newMemoryContent, setNewMemoryContent] = useState("");
   const [newMemoryType, setNewMemoryType] = useState("fact");
+  const [editingMemoryId, setEditingMemoryId] = useState<string | null>(null);
+  const [editingMemoryText, setEditingMemoryText] = useState("");
 
   const [newColName, setNewColName] = useState("");
   const [newColDesc, setNewColDesc] = useState("");
@@ -28,6 +32,7 @@ export function MemoryKnowledgeSettings() {
 
   const [searchQuery, setSearchQuery] = useState("");
   const [searchHits, setSearchHits] = useState<KnowledgeSearchHit[] | null>(null);
+  const [searchCitations, setSearchCitations] = useState<KnowledgeCitation[]>([]);
 
   const loadAll = async (preferredCollectionId?: string) => {
     setLoading(true);
@@ -150,6 +155,52 @@ export function MemoryKnowledgeSettings() {
     }
   };
 
+  const handleSaveMemoryEdit = async (id: string) => {
+    if (!editingMemoryText.trim()) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const updated = await memoryApi.update(id, { content: editingMemoryText.trim() });
+      setMemories((prev) => prev.map((item) => (item.id === id ? updated : item)));
+      setEditingMemoryId(null);
+      setEditingMemoryText("");
+      setFeedback({ kind: "success", message: "Long-term memory updated." });
+    } catch (error) {
+      setFeedback({
+        kind: "danger",
+        message: error instanceof Error ? error.message : "Failed to update memory.",
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDistillFromSession = async () => {
+    const activeSessionId = sessionStore.getSnapshot().currentId;
+    if (!activeSessionId) {
+      setFeedback({ kind: "danger", message: "Open a conversation first to distill memories from it." });
+      return;
+    }
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await memoryApi.distill({ session_id: activeSessionId });
+      if (res.distilled.length > 0) {
+        setMemories((prev) => [...res.distilled, ...prev]);
+        setFeedback({ kind: "success", message: `Distilled ${res.count} new long-term memory item(s).` });
+      } else {
+        setFeedback({ kind: "success", message: "No new durable preferences or facts found in this chat." });
+      }
+    } catch (error) {
+      setFeedback({
+        kind: "danger",
+        message: error instanceof Error ? error.message : "Failed to distill memories.",
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleCreateCollection = async () => {
     if (!newColName.trim()) return;
     setBusy(true);
@@ -215,6 +266,28 @@ export function MemoryKnowledgeSettings() {
     }
   };
 
+  const handleUploadFile = async (file: File | null) => {
+    if (!selectedCollectionId || !file) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const saved = await knowledgeApi.uploadDocument(selectedCollectionId, file);
+      const docsRes = await knowledgeApi.listDocuments(selectedCollectionId);
+      setDocuments(docsRes.documents);
+      setFeedback({
+        kind: "success",
+        message: `Uploaded & parsed "${saved.title}" (${saved.chunk_count} chunks).`,
+      });
+    } catch (error) {
+      setFeedback({
+        kind: "danger",
+        message: error instanceof Error ? error.message : "Failed to upload document.",
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleIndexLocalFiles = async () => {
     if (!selectedCollectionId) return;
     setBusy(true);
@@ -248,6 +321,7 @@ export function MemoryKnowledgeSettings() {
         top_k: 5,
       });
       setSearchHits(res.hits);
+      setSearchCitations(res.citations ?? []);
     } catch (error) {
       setFeedback({
         kind: "danger",
@@ -276,11 +350,21 @@ export function MemoryKnowledgeSettings() {
 
       {/* Long-Term Memories */}
       <div className="secret-entry space-y-3">
-        <div>
-          <h3 className="text-sm font-medium text-foreground">Long-Term Memories</h3>
-          <p className="text-xs text-muted-foreground">
-            Persistent facts and preferences injected automatically into relevant future turns.
-          </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-medium text-foreground">Long-Term Memories</h3>
+            <p className="text-xs text-muted-foreground">
+              Persistent facts and preferences distilled automatically or saved manually.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void handleDistillFromSession()}
+            className="rounded border border-border px-2.5 py-1 text-xs text-foreground hover:border-accent hover:text-accent disabled:opacity-50"
+          >
+            Distill Current Chat
+          </button>
         </div>
         <div className="flex flex-col gap-2 sm:flex-row">
           <input
@@ -315,20 +399,65 @@ export function MemoryKnowledgeSettings() {
                 key={mem.id}
                 className="flex items-start justify-between gap-3 rounded-lg border border-border bg-input px-3 py-2 text-xs"
               >
-                <div className="min-w-0 flex-1">
-                  <span className="mr-2 rounded bg-elevated px-1.5 py-0.5 text-[11px] text-accent">
-                    {mem.type}
-                  </span>
-                  <span className="text-foreground">{mem.content}</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void handleDeleteMemory(mem.id)}
-                  disabled={busy}
-                  className="secret-danger-button shrink-0"
-                >
-                  Delete
-                </button>
+                {editingMemoryId === mem.id ? (
+                  <div className="flex flex-1 items-center gap-2">
+                    <input
+                      type="text"
+                      aria-label="Edit memory content"
+                      value={editingMemoryText}
+                      onChange={(e) => setEditingMemoryText(e.target.value)}
+                      className="flex-1 rounded border border-border bg-background px-2 py-1 text-xs text-foreground"
+                    />
+                    <button
+                      type="button"
+                      disabled={busy || !editingMemoryText.trim()}
+                      onClick={() => void handleSaveMemoryEdit(mem.id)}
+                      className="rounded bg-accent px-2 py-1 text-[11px] text-background"
+                    >
+                      Save
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingMemoryId(null);
+                        setEditingMemoryText("");
+                      }}
+                      className="rounded border border-border px-2 py-1 text-[11px] text-muted-foreground"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <div className="min-w-0 flex-1">
+                      <span className="mr-2 rounded bg-elevated px-1.5 py-0.5 text-[11px] text-accent">
+                        {mem.type}
+                      </span>
+                      <span className="text-foreground">{mem.content}</span>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          setEditingMemoryId(mem.id);
+                          setEditingMemoryText(mem.content);
+                        }}
+                        className="rounded border border-border px-2 py-0.5 text-[11px] text-foreground hover:bg-elevated"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteMemory(mem.id)}
+                        disabled={busy}
+                        className="secret-danger-button"
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </>
+                )}
               </div>
             ))}
           </div>
@@ -342,7 +471,7 @@ export function MemoryKnowledgeSettings() {
         <div>
           <h3 className="text-sm font-medium text-foreground">Knowledge Base (Hybrid RAG)</h3>
           <p className="text-xs text-muted-foreground">
-            Create document collections, upload notes, or index local project files for BM25 + semantic search.
+            Upload rich documents (.pdf, .docx, .html, .csv, .json, .md, .txt) or index project files with citation traceability.
           </p>
         </div>
 
@@ -399,6 +528,21 @@ export function MemoryKnowledgeSettings() {
               >
                 Index Project Files
               </button>
+              <label className="cursor-pointer rounded-lg border border-border px-3 py-1.5 text-xs text-foreground hover:border-accent hover:text-accent">
+                Upload File
+                <input
+                  type="file"
+                  aria-label="Upload knowledge document"
+                  accept=".txt,.md,.markdown,.pdf,.docx,.html,.htm,.csv,.tsv,.json,.py,.ts,.tsx,.js,.toml,.yaml,.yml"
+                  disabled={busy || !selectedCollectionId}
+                  onChange={(e) => {
+                    const selected = e.target.files?.[0] ?? null;
+                    void handleUploadFile(selected);
+                    e.currentTarget.value = "";
+                  }}
+                  className="hidden"
+                />
+              </label>
               <button
                 type="button"
                 onClick={() => void handleDeleteCollection(selectedCollectionId)}
@@ -475,16 +619,33 @@ export function MemoryKnowledgeSettings() {
               Search
             </button>
           </div>
+          {searchCitations.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 text-[11px]">
+              {searchCitations.map((cit) => (
+                <span
+                  key={cit.chunk_id}
+                  className="rounded border border-accent/40 bg-accent/10 px-2 py-0.5 font-mono text-accent"
+                >
+                  [{cit.index}] {cit.citation_label}
+                </span>
+              ))}
+            </div>
+          )}
           {searchHits && (
             <div className="space-y-2 text-xs">
               {searchHits.length === 0 ? (
                 <p className="text-muted-foreground">No matching chunks found.</p>
               ) : (
-                searchHits.map((hit) => (
+                searchHits.map((hit, idx) => (
                   <div key={hit.chunk_id} className="rounded-lg border border-border bg-input p-2.5">
-                    <div className="flex items-center justify-between text-[11px] text-accent">
-                      <span>{hit.document_title}</span>
-                      <span>score {hit.score.toFixed(4)}</span>
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-accent">
+                      <span className="truncate font-mono">
+                        [{idx + 1}] {hit.citation_label || hit.document_title}
+                      </span>
+                      <span className="shrink-0">
+                        score {hit.score.toFixed(4)}
+                        {hit.rerank_score != null ? ` · rerank ${hit.rerank_score.toFixed(3)}` : ""}
+                      </span>
                     </div>
                     <p className="mt-1 whitespace-pre-wrap text-foreground">{hit.content}</p>
                   </div>

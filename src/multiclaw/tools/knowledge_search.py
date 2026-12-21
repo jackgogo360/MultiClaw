@@ -67,14 +67,15 @@ class KnowledgeSearchInvocation(ToolInvocation[KnowledgeSearchParams]):
             )
 
         if not hits:
-            return _success("No matching knowledge chunks found.", data={"hits": []})
+            return _success("No matching knowledge chunks found.", data={"hits": [], "citations": []})
 
         lines = [f"Found {len(hits)} knowledge match(es):"]
         serialized_hits: list[dict[str, Any]] = []
+        citations: list[dict[str, Any]] = []
         for idx, hit in enumerate(hits, start=1):
-            source_note = f" ({hit.source_path})" if hit.source_path else ""
+            label = hit.citation_label or hit.source_path or hit.document_title
             lines.append(
-                f"{idx}. [{hit.document_title}{source_note}] (score={hit.score:.4f}, chunk={hit.chunk_index}):\n{hit.content}"
+                f"[{idx}] {label} (score={hit.score:.4f}, rerank={hit.rerank_score:.4f}):\n{hit.content}"
             )
             serialized_hits.append(
                 {
@@ -84,13 +85,32 @@ class KnowledgeSearchInvocation(ToolInvocation[KnowledgeSearchParams]):
                     "document_title": hit.document_title,
                     "source_path": hit.source_path,
                     "chunk_index": hit.chunk_index,
+                    "start_line": hit.start_line,
+                    "end_line": hit.end_line,
+                    "citation_label": label,
                     "score": hit.score,
+                    "rerank_score": hit.rerank_score,
                     "bm25_score": hit.bm25_score,
                     "vector_score": hit.vector_score,
                     "content": hit.content,
                 }
             )
-        return _success("\n\n".join(lines), data={"hits": serialized_hits})
+            citations.append(
+                {
+                    "index": idx,
+                    "chunk_id": hit.chunk_id,
+                    "document_id": hit.document_id,
+                    "document_title": hit.document_title,
+                    "source_path": hit.source_path,
+                    "start_line": hit.start_line,
+                    "end_line": hit.end_line,
+                    "citation_label": label,
+                }
+            )
+        return _success(
+            "\n\n".join(lines),
+            data={"hits": serialized_hits, "citations": citations},
+        )
 
 
 class KnowledgeSearchToolBuilder(ToolBuilder[KnowledgeSearchParams]):
