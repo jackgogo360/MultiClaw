@@ -6,10 +6,12 @@ from fnmatch import fnmatch
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from pydantic import BaseModel, Field
 
 from multiclaw.api.dependencies import tenant_context, tenant_uow
+from multiclaw.knowledge.parsers import DocumentParseError, parse_document_bytes
+from multiclaw.memory.distiller import distill_and_save_memories
 from multiclaw.memory.models import MemoryEntry
 from multiclaw.storage.repositories.embeddings import compute_embeddings
 from multiclaw.storage.repositories.knowledge import (
@@ -117,8 +119,12 @@ def _hit_payload(hit: KnowledgeSearchHit) -> dict[str, Any]:
         "chunk_index": hit.chunk_index,
         "content": hit.content,
         "score": hit.score,
+        "rerank_score": hit.rerank_score,
         "bm25_score": hit.bm25_score,
         "vector_score": hit.vector_score,
+        "start_line": hit.start_line,
+        "end_line": hit.end_line,
+        "citation_label": hit.citation_label,
     }
 
 
@@ -196,6 +202,41 @@ async def delete_memory(
     return {"deleted": True, "id": memory_id}
 
 
+class MemoryDistillRequest(BaseModel):
+    session_id: str | None = Field(default=None, max_length=64)
+    text: str | None = Field(default=None, max_length=32_000)
+
+
+@router.post("/memories/distill")
+async def distill_memories(
+    body: MemoryDistillRequest,
+    uow: TenantUnitOfWork = Depends(tenant_uow),
+):
+    parts: list[str] = []
+    if body.text and body.text.strip():
+        parts.append(body.text.strip())
+    if body.session_id:
+        session = await uow.sessions.get(body.session_id)
+        if session is None:
+            raise HTTPException(status_code=404, detail="session not found")
+        messages = await uow.sessions.get_messages(body.session_id, limit=200)
+        for msg in messages:
+            if msg.get("role") == "user":
+                text = str(msg.get("content") or "").strip()
+                if text:
+                    parts.append(text)
+    combined = "\n".join(parts).strip()
+    if not combined:
+        return {"distilled": [], "count": 0}
+    saved = await distill_and_save_memories(
+        uow,
+        user_text=combined,
+        session_id=body.session_id,
+        max_entries=5,
+    )
+    return {"distilled": [_memory_payload(item) for item in saved], "count": len(saved)}
+
+
 @router.get("/knowledge/collections")
 async def list_collections(uow: TenantUnitOfWork = Depends(tenant_uow)):
     collections = await uow.knowledge.list_collections()
@@ -211,10 +252,11 @@ async def create_collection(
     existing = await uow.knowledge.get_collection_by_name(name)
     if existing is not None:
         raise HTTPException(status_code=409, detail="Collection name already exists")
+    normalized_source = "workspace" if body.source_type == "workspace" else "text"
     created = await uow.knowledge.create_collection(
         name=name,
         description=body.description.strip(),
-        source_type=body.source_type,
+        source_type=normalized_source,
     )
     return _collection_payload(created)
 
@@ -281,6 +323,58 @@ async def upsert_collection_document(
     return _document_payload(saved)
 
 
+@router.post("/knowledge/collections/{collection_id}/upload", status_code=201)
+async def upload_collection_document(
+    collection_id: str,
+    request: Request,
+    file: UploadFile = File(...),
+    title: str | None = Form(default=None),
+    chunk_max_chars: int = Form(default=1200, ge=128, le=4000),
+    chunk_overlap: int = Form(default=120, ge=0, le=1000),
+    context: TenantContext = Depends(tenant_context),
+    uow: TenantUnitOfWork = Depends(tenant_uow),
+):
+    collection = await uow.knowledge.get_collection(collection_id)
+    if collection is None:
+        raise HTTPException(status_code=404, detail="Collection not found")
+    raw_bytes = await file.read()
+    filename = file.filename or "upload.txt"
+    try:
+        parsed = parse_document_bytes(filename, raw_bytes, title_override=title)
+    except DocumentParseError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    chunks = chunk_document_text(
+        parsed.content,
+        max_chars=chunk_max_chars,
+        overlap=chunk_overlap,
+    )
+    settings = getattr(request.app.state, "settings", None)
+    secret_resolver = getattr(request.app.state, "secret_resolver", None)
+    embeddings = (
+        await compute_embeddings(
+            chunks,
+            settings=settings,
+            secret_resolver=secret_resolver,
+            context=context,
+        )
+        if settings is not None and chunks
+        else None
+    )
+    saved = await uow.knowledge.upsert_document(
+        collection_id=collection_id,
+        title=parsed.title,
+        content=parsed.content,
+        source_path=Path(filename).name,
+        chunks=chunks,
+        embeddings=embeddings,
+    )
+    return {
+        **_document_payload(saved),
+        "source_format": parsed.source_format,
+    }
+
+
 @router.post("/knowledge/collections/{collection_id}/index-workspace")
 async def index_workspace_files(
     collection_id: str,
@@ -328,8 +422,10 @@ async def index_workspace_files(
     indexed: list[dict[str, Any]] = []
     for path, rel_posix in candidates:
         try:
-            text = path.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
+            raw_bytes = path.read_bytes()
+            parsed = parse_document_bytes(path.name, raw_bytes, title_override=rel_posix)
+            text = parsed.content
+        except (OSError, DocumentParseError):
             continue
         if not text.strip():
             continue
@@ -383,4 +479,18 @@ async def search_knowledge(
         collection_id=body.collection_id,
         query_embedding=query_embedding,
     )
-    return {"hits": [_hit_payload(hit) for hit in hits]}
+    serialized_hits = [_hit_payload(hit) for hit in hits]
+    citations = [
+        {
+            "index": idx + 1,
+            "chunk_id": item["chunk_id"],
+            "document_id": item["document_id"],
+            "document_title": item["document_title"],
+            "source_path": item["source_path"],
+            "start_line": item["start_line"],
+            "end_line": item["end_line"],
+            "citation_label": item["citation_label"],
+        }
+        for idx, item in enumerate(serialized_hits)
+    ]
+    return {"hits": serialized_hits, "citations": citations}

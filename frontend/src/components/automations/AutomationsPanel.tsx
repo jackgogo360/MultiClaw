@@ -154,6 +154,44 @@ function AutomationsDialog({ onClose }: { onClose: () => void }) {
     }
   };
 
+  const [editingTriggerId, setEditingTriggerId] = useState<string | null>(null);
+  const [editTrigName, setEditTrigName] = useState("");
+  const [editTrigCron, setEditTrigCron] = useState("");
+  const [editTrigTz, setEditTrigTz] = useState("UTC");
+  const [editTrigPrompt, setEditTrigPrompt] = useState("");
+
+  const startEditingTrigger = (trig: ScheduledTrigger) => {
+    setEditingTriggerId(trig.trigger_id);
+    setEditTrigName(trig.name);
+    setEditTrigCron(trig.cron_expr ?? "");
+    setEditTrigTz(trig.timezone || "UTC");
+    setEditTrigPrompt(trig.prompt_template);
+  };
+
+  const handleSaveTriggerEdit = async (trig: ScheduledTrigger) => {
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const updated = await triggerApi.update(trig.trigger_id, {
+        name: editTrigName.trim(),
+        ...(trig.schedule_type === "cron" ? { cron_expr: editTrigCron.trim(), timezone: editTrigTz.trim() || "UTC" } : {}),
+        prompt_template: editTrigPrompt.trim(),
+      });
+      setTriggers((prev) =>
+        prev.map((item) => (item.trigger_id === trig.trigger_id ? updated : item))
+      );
+      setEditingTriggerId(null);
+      setFeedback({ kind: "success", message: `Updated trigger "${updated.name}".` });
+    } catch (err) {
+      setFeedback({
+        kind: "danger",
+        message: err instanceof Error ? err.message : "Failed to update trigger.",
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleDeleteTrigger = async (triggerId: string) => {
     setBusy(true);
     setFeedback(null);
@@ -528,6 +566,14 @@ function AutomationsDialog({ onClose }: { onClose: () => void }) {
                           <button
                             type="button"
                             disabled={busy}
+                            onClick={() => startEditingTrigger(trig)}
+                            className="rounded border border-border px-2 py-1 text-[11px] text-foreground hover:bg-elevated"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
                             onClick={() => void handleLoadDeliveries(trig.trigger_id)}
                             className="rounded border border-border px-2 py-1 text-[11px] text-foreground hover:bg-elevated"
                           >
@@ -551,6 +597,61 @@ function AutomationsDialog({ onClose }: { onClose: () => void }) {
                           </button>
                         </div>
                       </div>
+                      {editingTriggerId === trig.trigger_id && (
+                        <div className="space-y-2 rounded border border-border/70 bg-elevated p-2.5 text-xs">
+                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                            <input
+                              type="text"
+                              aria-label="Edit trigger name"
+                              value={editTrigName}
+                              onChange={(e) => setEditTrigName(e.target.value)}
+                              className="rounded border border-border bg-input px-2 py-1 text-xs text-foreground"
+                            />
+                            {trig.schedule_type === "cron" && (
+                              <>
+                                <input
+                                  type="text"
+                                  aria-label="Edit trigger cron"
+                                  value={editTrigCron}
+                                  onChange={(e) => setEditTrigCron(e.target.value)}
+                                  className="rounded border border-border bg-input px-2 py-1 font-mono text-xs text-foreground"
+                                />
+                                <input
+                                  type="text"
+                                  aria-label="Edit trigger timezone"
+                                  value={editTrigTz}
+                                  onChange={(e) => setEditTrigTz(e.target.value)}
+                                  className="rounded border border-border bg-input px-2 py-1 text-xs text-foreground"
+                                />
+                              </>
+                            )}
+                          </div>
+                          <textarea
+                            aria-label="Edit trigger prompt"
+                            rows={2}
+                            value={editTrigPrompt}
+                            onChange={(e) => setEditTrigPrompt(e.target.value)}
+                            className="w-full rounded border border-border bg-input px-2 py-1 text-xs text-foreground"
+                          />
+                          <div className="flex justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setEditingTriggerId(null)}
+                              className="rounded border border-border px-2 py-1 text-[11px] text-muted-foreground"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy || !editTrigName.trim() || !editTrigPrompt.trim()}
+                              onClick={() => void handleSaveTriggerEdit(trig)}
+                              className="rounded bg-accent px-2.5 py-1 text-[11px] font-medium text-background disabled:opacity-50"
+                            >
+                              Save Changes
+                            </button>
+                          </div>
+                        </div>
+                      )}
                       {selectedTriggerId === trig.trigger_id && (
                         <div className="rounded border border-border/70 bg-elevated p-2 text-[11px]">
                           {deliveries.length === 0 ? (

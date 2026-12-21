@@ -145,7 +145,8 @@ function useChatThreadRuntimeWithStore(options: Record<string, unknown>) {
 
   useEffect(() => {
     chatStore.register(chat.setMessages);
-  }, [chat.setMessages]);
+    chatStore.registerSend((text: string) => chat.sendMessage({ text }));
+  }, [chat]);
 
   const runtimeOptions: Record<string, unknown> = {};
   if (options.adapters != null) runtimeOptions.adapters = options.adapters;

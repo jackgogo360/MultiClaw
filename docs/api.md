@@ -50,7 +50,7 @@ mock 邮件模式只跳过 provider 调用，不返回验证码，因此适合�
 
 | 方法与路径 | 额外要求 | 语义 |
 |---|---|---|
-| `GET /api/sessions?include_archived=false` | 无 | 列出当前作用域会话；默认不含 archived |
+| `GET /api/sessions?include_archived=false&q=...` | 无 | 列出当前作用域会话（支持按标题和消息内容关键词 `q` 检索）；默认不含 archived |
 | `POST /api/sessions` | CSRF | 创建会话；body 可含 `title`，默认 `New Chat` |
 | `PATCH /api/sessions/{session_id}` | CSRF | 重命名当前作用域会话 |
 | `POST /api/sessions/{session_id}/archive` | CSRF | 归档会话 |
@@ -58,6 +58,8 @@ mock 邮件模式只跳过 provider 调用，不返回验证码，因此适合�
 | `DELETE /api/sessions/{session_id}` | CSRF + 5 分钟内近期认证 | 删除会话及其关联数据 |
 | `GET /api/sessions/{session_id}/messages?limit=50` | 无 | 读取持久化消息 |
 | `GET /api/sessions/{session_id}/pending-approvals` | 无 | 读取当前会话等待中的审批；工具输入已脱敏 |
+| `GET /api/sessions/{session_id}/export?format=markdown|json` | 无 | 导出当前会话内容（Markdown 或 JSON 附件） |
+| `POST /api/sessions/{session_id}/branch` | CSRF | 从指定消息前缀派生新会话分支（无损重编/重新生成） |
 
 未知或外租户 session 统一表现为 `404 session not found`。对 archived session 发起新 chat 返回 `409`。
 
@@ -148,6 +150,7 @@ mock 邮件模式只跳过 provider 调用，不返回验证码，因此适合�
 |---|---|---|
 | `GET /api/memories` | 无 | 列出工作区长期记忆条目 |
 | `POST /api/memories` | CSRF | 创建长期记忆条目（禁止使用内部系统类型） |
+| `POST /api/memories/distill` | CSRF | 从指定会话或文本中提炼并去重写入长期记忆（偏好与事实） |
 | `PATCH /api/memories/{memory_id}` | CSRF | 更新长期记忆内容、类型或 metadata |
 | `DELETE /api/memories/{memory_id}` | CSRF | 删除长期记忆条目 |
 | `GET /api/knowledge/collections` | 无 | 列出知识库集合 |
@@ -155,8 +158,17 @@ mock 邮件模式只跳过 provider 调用，不返回验证码，因此适合�
 | `DELETE /api/knowledge/collections/{collection_id}` | CSRF | 删除集合及其文档与切片 |
 | `GET /api/knowledge/collections/{collection_id}/documents` | 无 | 列出集合内已索引文档 |
 | `POST /api/knowledge/collections/{collection_id}/documents` | CSRF | 写入并切片文档（按内容 SHA-256 去重；若配置 embedding 则同时生成向量） |
-| `POST /api/knowledge/collections/{collection_id}/index-workspace` | CSRF | 按 glob 索引当前工作区文本/代码文件（强制跳过 `.git`、`.env*` 与工作区外符号链接） |
-| `POST /api/knowledge/search` | CSRF | 混合检索（中英文分词 BM25 + 可选余弦向量 RRF 融合） |
+| `POST /api/knowledge/collections/{collection_id}/upload` | CSRF | 上传并解析富文本文档（PDF、DOCX、HTML、CSV/TSV、JSON、Markdown、文本与代码） |
+| `POST /api/knowledge/collections/{collection_id}/index-workspace` | CSRF | 按 glob 索引当前工作区支持格式的文档与代码（强制跳过 `.git`、`.env*` 与工作区外符号链接） |
+| `POST /api/knowledge/search` | CSRF | 混合检索（中英文分词 BM25 + 余弦向量 RRF 融合 + 二阶段重排与行号引用溯源 `citations`） |
+
+## 工作区文件浏览与审计日志
+
+| 方法与路径 | 额外要求 | 语义 |
+|---|---|---|
+| `GET /api/workspace/files` | 无 | 只读列出当前工作区文件树（强制过滤 `.git`、`.env*` 及工作区外符号链接） |
+| `GET /api/workspace/file?path=...` | 无 | 只读预览工作区文本文件内容（限制在当前工作区内并经敏感信息脱敏；拒绝二进制文件） |
+| `GET /api/audit-logs?event_type=...&limit=...` | 无 | 列出当前作用域最近脱敏审计日志 |
 
 ## 协作接口
 

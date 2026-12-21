@@ -321,8 +321,20 @@ export const authApi = {
     }),
 };
 
+export interface SessionBranchResponse {
+  session: Session;
+  copied_count: number;
+  pending_prompt: string | null;
+}
+
 export const sessionApi = {
-  list: () => request<Session[]>("/sessions"),
+  list: (params?: { q?: string; include_archived?: boolean }) => {
+    const qs = new URLSearchParams();
+    if (params?.q?.trim()) qs.set("q", params.q.trim());
+    if (params?.include_archived) qs.set("include_archived", "true");
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return request<Session[]>(`/sessions${suffix}`);
+  },
   create: () =>
     request<Session>("/sessions", {
       method: "POST",
@@ -332,6 +344,28 @@ export const sessionApi = {
   messages: (id: string) => request<Message[]>(`/sessions/${id}/messages`),
   pendingApprovals: (id: string) =>
     request<PendingApprovalRecord[]>(`/sessions/${id}/pending-approvals`),
+  exportSession: async (id: string, format: "markdown" | "json" = "markdown") => {
+    const response = await fetch(
+      resolveUrl(`/sessions/${encodeURIComponent(id)}/export?format=${format}`, API_BASE),
+      { credentials: "include" }
+    );
+    if (response.status === 401) throw new AuthError("Unauthorized");
+    if (!response.ok) throw await parseErrorResponse(response);
+    return response.text();
+  },
+  branch: (
+    id: string,
+    body: {
+      from_message_id?: string | null;
+      edited_content?: string | null;
+      mode?: "branch" | "edit" | "regenerate";
+      title?: string | null;
+    }
+  ) =>
+    request<SessionBranchResponse>(`/sessions/${encodeURIComponent(id)}/branch`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
 };
 
 export const planApi = {
@@ -594,6 +628,11 @@ export const memoryApi = {
     request<{ deleted: boolean; id: string }>(`/memories/${encodeURIComponent(memoryId)}`, {
       method: "DELETE",
     }),
+  distill: (body: { session_id?: string | null; text?: string | null }) =>
+    request<{ distilled: MemoryItem[]; count: number }>("/memories/distill", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
 };
 
 export interface KnowledgeCollection {
@@ -616,6 +655,7 @@ export interface KnowledgeDocument {
   chunk_count: number;
   created_at: number;
   updated_at: number;
+  source_format?: string;
 }
 
 export interface KnowledgeSearchHit {
@@ -627,8 +667,23 @@ export interface KnowledgeSearchHit {
   chunk_index: number;
   content: string;
   score: number;
+  rerank_score?: number;
   bm25_score: number;
   vector_score: number | null;
+  start_line?: number | null;
+  end_line?: number | null;
+  citation_label?: string;
+}
+
+export interface KnowledgeCitation {
+  index: number;
+  chunk_id: string;
+  document_id: string;
+  document_title: string;
+  source_path: string | null;
+  start_line: number | null;
+  end_line: number | null;
+  citation_label: string;
 }
 
 export const knowledgeApi = {
@@ -646,13 +701,68 @@ export const knowledgeApi = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  uploadDocument: (collectionId: string, file: File, title?: string) => {
+    const form = new FormData();
+    form.append("file", file);
+    if (title?.trim()) form.append("title", title.trim());
+    return request<KnowledgeDocument>(
+      `/knowledge/collections/${encodeURIComponent(collectionId)}/upload`,
+      { method: "POST", body: form }
+    );
+  },
   indexWorkspace: (collectionId: string, globs?: string[]) =>
     request<{ indexed_files: number; documents: KnowledgeDocument[] }>(
       `/knowledge/collections/${encodeURIComponent(collectionId)}/index-workspace`,
       { method: "POST", body: JSON.stringify(globs ? { globs } : {}) }
     ),
   search: (body: { query: string; collection_id?: string; top_k?: number }) =>
-    request<{ hits: KnowledgeSearchHit[] }>("/knowledge/search", { method: "POST", body: JSON.stringify(body) }),
+    request<{ hits: KnowledgeSearchHit[]; citations: KnowledgeCitation[] }>("/knowledge/search", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+};
+
+export interface WorkspaceFileEntry {
+  path: string;
+  name: string;
+  kind: "file" | "dir";
+  size: number | null;
+}
+
+export const workspaceApi = {
+  listFiles: (path = "", maxDepth = 3) => {
+    const qs = new URLSearchParams();
+    if (path.trim()) qs.set("path", path.trim());
+    qs.set("max_depth", String(maxDepth));
+    return request<{ root: string; entries: WorkspaceFileEntry[] }>(`/workspace/files?${qs.toString()}`);
+  },
+  readFile: (path: string) =>
+    request<{ path: string; size: number; content: string }>(
+      `/workspace/file?path=${encodeURIComponent(path)}`
+    ),
+};
+
+export interface AuditLogEntry {
+  audit_id: string;
+  session_id: string | null;
+  run_id: string | null;
+  event_type: string;
+  status: string;
+  tool_name: string | null;
+  detail: string;
+  created_at: number;
+}
+
+export const auditApi = {
+  list: (params?: { session_id?: string; tool_name?: string; status?: string; limit?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.session_id) qs.set("session_id", params.session_id);
+    if (params?.tool_name) qs.set("tool_name", params.tool_name);
+    if (params?.status) qs.set("status", params.status);
+    if (params?.limit) qs.set("limit", String(params.limit));
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return request<{ audit_logs: AuditLogEntry[] }>(`/audit-logs${suffix}`);
+  },
 };
 
 export interface PermissionRule {

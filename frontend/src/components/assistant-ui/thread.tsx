@@ -1,4 +1,5 @@
-import { type ReactNode, useMemo, useSyncExternalStore } from "react";
+import { type ReactNode, useMemo, useState, useSyncExternalStore } from "react";
+import type { UIMessage } from "@ai-sdk/react";
 import {
   ThreadPrimitive,
   ComposerPrimitive,
@@ -8,9 +9,11 @@ import {
   makeAssistantDataUI,
 } from "@assistant-ui/react";
 import type { PlanReference, PlanningMode } from "@/lib/api";
-import { runApi } from "@/lib/api";
+import { runApi, sessionApi } from "@/lib/api";
+import { artifactStore, type PreviewArtifact } from "@/lib/artifact-store";
 import { chatStore } from "@/lib/chat-store";
 import { preferencesStore } from "@/lib/preferences-store";
+import { sessionStore } from "@/lib/session-store";
 import { PlanCard } from "@/components/plan/PlanCard";
 import { MarkdownTextPrimitive } from "@assistant-ui/react-markdown";
 import remarkGfm from "remark-gfm";
@@ -241,6 +244,192 @@ function ComposerControls() {
   );
 }
 
+function extractPreviewArtifact(text: string): PreviewArtifact | null {
+  const match = text.match(/```(html|svg|mermaid)\s*\n([\s\S]*?)```/i);
+  if (!match) return null;
+  const lang = match[1].toLowerCase() as "html" | "svg" | "mermaid";
+  const body = match[2].trim();
+  if (!body) return null;
+  return {
+    title: `${lang.toUpperCase()} Artifact`,
+    kind: lang,
+    content: body,
+  };
+}
+
+function readMessageText(parts: readonly PartLike[]): string {
+  return parts
+    .filter((p): p is { type: "text"; text: string } => p?.type === "text" && typeof (p as { text?: unknown }).text === "string")
+    .map((p) => p.text)
+    .join("\n")
+    .trim();
+}
+
+function MessageActionRow({
+  messageId,
+  role,
+  textContent,
+  onComposerSend,
+}: {
+  messageId: string;
+  role: string;
+  textContent: string;
+  onComposerSend: () => void;
+}) {
+  const isRunning = useAuiState((s) => s.thread.isRunning);
+  const { currentId } = useSyncExternalStore(sessionStore.subscribe, sessionStore.getSnapshot);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(textContent);
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const previewArtifact = useMemo(
+    () => (role === "assistant" ? extractPreviewArtifact(textContent) : null),
+    [role, textContent]
+  );
+
+  const resolvePersistedMessageId = async (sessionId: string): Promise<string | undefined> => {
+    const msgs = await sessionApi.messages(sessionId);
+    const exact = msgs.find((m) => m.id === messageId);
+    if (exact) return exact.id;
+    const byContent = [...msgs]
+      .reverse()
+      .find((m) => m.role === role && m.content.trim() === textContent.trim());
+    return byContent?.id ?? msgs[msgs.length - 1]?.id;
+  };
+
+  const applyBranchResult = async (res: Awaited<ReturnType<typeof sessionApi.branch>>) => {
+    const prefixMsgs = await sessionApi.messages(res.session.id);
+    const uiMessages: UIMessage[] = prefixMsgs.map((msg) => ({
+      id: msg.id,
+      role: msg.role as "user" | "assistant",
+      parts: [...(msg.content ? [{ type: "text" as const, text: msg.content }] : [])],
+    }));
+    sessionStore.syncSession(res.session);
+    chatStore.setMessages(uiMessages);
+    if (res.pending_prompt) {
+      onComposerSend();
+      await chatStore.sendText(res.pending_prompt);
+    }
+  };
+
+  const handleBranch = async (mode: "branch" | "edit" | "regenerate", editedText?: string) => {
+    if (!currentId || busy) return;
+    setBusy(true);
+    try {
+      const targetId = await resolvePersistedMessageId(currentId);
+      const res = await sessionApi.branch(currentId, {
+        from_message_id: targetId,
+        edited_content: editedText,
+        mode,
+      });
+      setEditing(false);
+      await applyBranchResult(res);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCopy = async () => {
+    if (!textContent) return;
+    try {
+      await navigator.clipboard.writeText(textContent);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // Clipboard unavailable in restricted context
+    }
+  };
+
+  if (editing) {
+    return (
+      <div className="mt-2 w-full space-y-2 rounded-xl border border-border bg-surface p-2.5 text-foreground">
+        <textarea
+          aria-label="Edit message"
+          rows={3}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          className="w-full rounded-lg border border-border bg-input px-2.5 py-1.5 text-xs text-foreground"
+        />
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => setEditing(false)}
+            className="rounded border border-border px-2 py-1 text-[11px] text-muted-foreground hover:text-foreground"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={busy || !draft.trim()}
+            onClick={() => void handleBranch("edit", draft.trim())}
+            className="rounded bg-accent px-2.5 py-1 text-[11px] font-medium text-background disabled:opacity-50"
+          >
+            Save &amp; Branch
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+      {textContent && (
+        <button
+          type="button"
+          onClick={() => void handleCopy()}
+          className="rounded px-1.5 py-0.5 hover:bg-elevated hover:text-foreground"
+        >
+          {copied ? "Copied" : "Copy"}
+        </button>
+      )}
+      {previewArtifact && (
+        <button
+          type="button"
+          onClick={() => artifactStore.openArtifact(previewArtifact)}
+          className="rounded border border-accent/40 px-1.5 py-0.5 text-accent hover:bg-accent/10"
+        >
+          Preview Artifact
+        </button>
+      )}
+      {currentId && !isRunning && role === "user" && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            setDraft(textContent);
+            setEditing(true);
+          }}
+          className="rounded px-1.5 py-0.5 hover:bg-elevated hover:text-foreground disabled:opacity-50"
+        >
+          Edit
+        </button>
+      )}
+      {currentId && !isRunning && role === "assistant" && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void handleBranch("regenerate")}
+          className="rounded px-1.5 py-0.5 hover:bg-elevated hover:text-foreground disabled:opacity-50"
+        >
+          Regenerate
+        </button>
+      )}
+      {currentId && !isRunning && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void handleBranch("branch")}
+          className="rounded px-1.5 py-0.5 hover:bg-elevated hover:text-foreground disabled:opacity-50"
+        >
+          Branch
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function Thread({
   chatError,
   requestState,
@@ -278,10 +467,13 @@ export function Thread({
             const bubbleClassName = isUser
               ? "bg-accent text-background"
               : "bg-elevated text-foreground";
+            const textContent = readMessageText(
+              (message.parts ?? []) as readonly PartLike[]
+            );
 
             return (
               <MessagePrimitive.Root
-                className={`mb-4 flex ${isUser ? "justify-end" : "justify-start"}`}
+                className={`mb-4 flex flex-col ${isUser ? "items-end" : "items-start"}`}
               >
                 <div
                   className={`max-w-[min(80ch,85%)] rounded-2xl px-4 py-3 shadow-sm ${bubbleClassName}`}
@@ -292,6 +484,12 @@ export function Thread({
                     <AssistantBubble />
                   )}
                 </div>
+                <MessageActionRow
+                  messageId={message.id}
+                  role={message.role}
+                  textContent={textContent}
+                  onComposerSend={onComposerSend}
+                />
               </MessagePrimitive.Root>
             );
           }}

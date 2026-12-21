@@ -351,12 +351,16 @@ class RuntimeFactory:
                 MemoryEntry(
                     type="knowledge",
                     role="system",
-                    content=f"[{hit.document_title}] {hit.content}",
+                    content=f"[{hit.citation_label or hit.document_title}] {hit.content}",
                     metadata={
                         "collection_id": hit.collection_id,
                         "document_id": hit.document_id,
                         "source_path": hit.source_path,
+                        "start_line": hit.start_line,
+                        "end_line": hit.end_line,
+                        "citation_label": hit.citation_label,
                         "score": hit.score,
+                        "rerank_score": hit.rerank_score,
                     },
                 )
                 for hit in hits

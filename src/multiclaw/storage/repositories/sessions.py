@@ -1,10 +1,11 @@
 from __future__ import annotations
 import json
 from dataclasses import dataclass
+from uuid import uuid4
 
 from pydantic import ValidationError
 
-from sqlalchemy import and_, delete, exists, func, insert, select, update
+from sqlalchemy import and_, delete, exists, func, insert, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from multiclaw.session.models import ChatSession, InvalidSessionTitleError, SessionStatus
@@ -122,8 +123,8 @@ class SessionRepository:
         row = result.mappings().first()
         return None if row is None else ChatSession.from_row(row)
 
-    async def list(self, include_archived: bool = False) -> list[ChatSession]:
-        query = (
+    async def list(self, include_archived: bool = False, query: str | None = None) -> list[ChatSession]:
+        stmt = (
             select(
                 chat_sessions.c.id,
                 chat_sessions.c.tenant_id,
@@ -150,8 +151,32 @@ class SessionRepository:
             )
         )
         if not include_archived:
-            query = query.where(chat_sessions.c.status == SessionStatus.ACTIVE.value)
-        result = await self._conn.execute(query)
+            stmt = stmt.where(chat_sessions.c.status == SessionStatus.ACTIVE.value)
+        cleaned_query = (query or "").strip().lower()
+        if cleaned_query:
+            escaped = (
+                cleaned_query.replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_")
+            )
+            like_pattern = f"%{escaped}%"
+            stmt = stmt.where(
+                or_(
+                    func.lower(chat_sessions.c.title).like(like_pattern, escape="\\"),
+                    exists(
+                        select(1)
+                        .select_from(memory_entries)
+                        .where(
+                            memory_entries.c.tenant_id == chat_sessions.c.tenant_id,
+                            memory_entries.c.workspace_id == chat_sessions.c.workspace_id,
+                            memory_entries.c.session_id == chat_sessions.c.id,
+                            memory_entries.c.type == "chat_message",
+                            func.lower(memory_entries.c.content).like(like_pattern, escape="\\"),
+                        )
+                    ),
+                )
+            )
+        result = await self._conn.execute(stmt)
         return [ChatSession.from_row(row) for row in result.mappings().all()]
 
     async def rename(self, session_id: str, title: str) -> ChatSession | None:
@@ -323,6 +348,79 @@ class SessionRepository:
         if result.rowcount == 0:
             return None
         return await self.get(session_id)
+
+    async def branch(
+        self,
+        session_id: str,
+        *,
+        from_message_id: str | None = None,
+        edited_content: str | None = None,
+        mode: str = "branch",
+        title: str | None = None,
+    ) -> tuple[ChatSession, int, str | None]:
+        source = await self.get(session_id)
+        if source is None:
+            raise ValueError("session not found")
+
+        messages = await self.get_messages(session_id, limit=500)
+        prefix = list(messages)
+        pending_prompt: str | None = None
+
+        if from_message_id:
+            target_idx = next(
+                (idx for idx, msg in enumerate(messages) if msg.get("id") == from_message_id),
+                None,
+            )
+            if target_idx is None:
+                raise LookupError("message not found")
+            target_msg = messages[target_idx]
+            if mode == "edit":
+                prefix = messages[:target_idx]
+                pending_prompt = (edited_content or str(target_msg.get("content") or "")).strip()
+            elif mode == "regenerate":
+                if target_msg.get("role") == "assistant":
+                    prefix = messages[:target_idx]
+                    if prefix and prefix[-1].get("role") == "user":
+                        pending_prompt = str(prefix[-1].get("content") or "").strip()
+                        prefix = prefix[:-1]
+                else:
+                    prefix = messages[:target_idx]
+                    pending_prompt = str(target_msg.get("content") or "").strip()
+            else:
+                prefix = messages[: target_idx + 1]
+        elif mode == "edit" and edited_content:
+            pending_prompt = edited_content.strip()
+
+        base_title = (title or f"{source.title} (Branch)").strip()[:120] or "Branched Chat"
+        branched = await self.create(title=base_title)
+        now_ms = self._dialect.db_now_ms()
+
+        last_content: str | None = None
+        for turn_index, msg in enumerate(prefix, start=1):
+            content = str(msg.get("content") or "")
+            role = str(msg.get("role") or "user")
+            await self._conn.execute(
+                insert(memory_entries).values(
+                    id=str(uuid4()),
+                    tenant_id=self._context.tenant_id,
+                    workspace_id=self._context.workspace_id,
+                    session_id=branched.id,
+                    content=content,
+                    type="chat_message",
+                    role=role,
+                    turn_index=turn_index,
+                    created_at=now_ms + turn_index,
+                    metadata_json="{}",
+                )
+            )
+            last_content = content
+
+        if last_content is not None:
+            touched = await self.touch_message(branched.id, last_content)
+            if touched is not None:
+                branched = touched
+
+        return branched, len(prefix), (pending_prompt or None)
 
     async def _set_status(self, session_id: str, status: SessionStatus) -> ChatSession | None:
         result = await self._conn.execute(

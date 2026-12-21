@@ -14,7 +14,7 @@ from pydantic import BaseModel
 from multiclaw.api.dependencies import tenant_context, tenant_uow
 from multiclaw.api.preferences import configured_model_ids
 from multiclaw.events import EventScope, ScopedEvent
-from multiclaw.memory import MemoryEntry
+from multiclaw.memory import MemoryEntry, distill_and_save_memories
 from multiclaw.observability import increment_metric, record_plan_operation, record_trace_event
 from multiclaw.observability import observability_scope
 from multiclaw.planner.models import (
@@ -731,6 +731,22 @@ async def _chat(
                                     if fence_lost:
                                         continue
                                     await persist_terminal(RunStatus.COMPLETED)
+                                    if getattr(request.app.state.settings.memory, "auto_distill_enabled", True):
+                                        try:
+                                            async with TenantUnitOfWork(
+                                                request.app.state.database,
+                                                context,
+                                                planning_settings=request.app.state.settings.planning,
+                                                workflow_settings=request.app.state.settings.workflow,
+                                            ) as mem_uow:
+                                                await distill_and_save_memories(
+                                                    mem_uow,
+                                                    user_text=message,
+                                                    assistant_text=str(item.get("content") or ""),
+                                                    session_id=session.id,
+                                                )
+                                        except Exception:
+                                            logger.debug("auto memory distillation skipped for session=%s", session.id, exc_info=True)
                                     for chunk in drain_event_queue():
                                         yield chunk
                                     for chunk in close_open_parts():
