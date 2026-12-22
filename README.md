@@ -6,20 +6,17 @@ MultiClaw 是一个面向单机部署的多租户 AI Agent 运行时，提供工
 
 > **项目状态：** 当前版本为 `0.1.0`，仍处于开发阶段，尚未正式发布。API、配置和数据模型可能在后续版本中调整，请勿把当前版本直接用于关键生产负载。
 
-![MultiClaw 核心能力：多 Agent 协作、持久化工作流、隔离写入与租户安全](docs/assets/multiclaw-capabilities.png)
+![MultiClaw 核心能力：多 Agent 与自动化、持久执行与知识库、上下文与隔离交付、租户安全与治理](docs/assets/multiclaw-capabilities.png)
 
 ## 核心能力
 
-- 运行 Agent、内置工具和 MCP 工具，并按策略处理高风险操作审批。
-- 通过 `tenant_id`、`workspace_id`、`session_id` 和 `run_id` 对持久化数据、运行时与事件流实施作用域隔离。
-- 使用租约、fencing token、CAS、检查点和恢复服务持久化工作流状态。
-- 支持 Durable Plans：先审核版本化计划，再按依赖顺序执行步骤，并提供取消、总结重试与重新运行入口。
-- 支持后台任务、进度重连、补充指令和会话排队；关闭页面后任务继续运行，并提供 Token/时间额度及用量查看。
-- 可选的[独立子 Agent 与 Agent Team](docs/collaboration.md)支持持久化分派、团队任务和消息、Git worktree 隔离写入与变更审阅。
-- 在模型调用前压缩长上下文，保留完整工具交换；按租户工作区加载项目规则，并为大工具输出提供可读取的文件引用。
-- 以 AES-256-GCM envelope 加密租户自带的模型与集成凭据；API 不返回明文 Secret。
-- 在 macOS Seatbelt 或 Linux nsjail 中运行受限 shell、代码执行和本地 stdio MCP 进程。
-- 通过同一套 SQLAlchemy/Alembic 边界支持 SQLite 与 MySQL。
+- **多模型路由与上下文工程**：支持请求级/会话级模型切换与 `fallback_models` 自动降级、Prompt Caching 及按模型用量/费用统计；支持工作区自定义系统指令（`custom_instructions`）、`AGENTS.md`/`CLAUDE.md` 项目规则查看、`/` Prompt 模板、`@` 精细引用（工作区文件行范围、知识库文档、Skill）与 `data-context-recall` 召回溯源。
+- **长期记忆与 Hybrid RAG 知识库**：支持会话长期记忆自动提炼、冲突消解与去重；内置 PDF、DOCX、HTML、CSV/TSV、JSON、Markdown 与代码解析，支持工作区 SHA-256 增量同步/清理、单文档删除以及中英文 BM25 + 向量 RRF 混合检索与行号 Citation。
+- **持久化工作流与 Durable Plans**：通过租约、fencing token、CAS 与检查点持久化工作流状态；支持版本化 DAG 计划先审核后按依赖执行、后台任务重连与补充指令、Run Trace 时间线回放及安全检查点 Fork。
+- **多 Agent 协作与自动化**：可选的[独立子 Agent 与 2–6 人 Agent Team](docs/collaboration.md)支持持久化分派、任务依赖与成员消息、Git worktree 隔离写入和 Diff/digest 审阅确认交付；内置 Cron / 一次性定时触发器、HMAC-SHA256 防重放入站 Webhook，以及 Slack、Discord、飞书、企微等出站通知渠道。
+- **Web 工作台与双库隔离**：提供 React 19 / assistant-ui 控制台、只读工作区文件浏览器与 Git Diff 视图、会话全文搜索与 Markdown/JSON 导出；通过 `tenant_id`、`workspace_id`、`session_id` 和 `run_id` 严密隔离，以同一套 SQLAlchemy / Alembic 边界支持 SQLite 与 Oracle MySQL 8。
+- **租户安全与多后端沙箱**：AES-256-GCM envelope 加密租户密钥（API 永不返回明文 Secret）；支持声明式工具权限规则（`allow`/`deny`/`ask`）与不可绕过安全底线（`.git`/`.env*`/外链拦截），并支持 macOS Seatbelt、Linux `nsjail` 与 Docker/Podman 容器沙箱 + SSRF 域名白名单出站代理。
+- **可观测性与回归评测**：内置 Prometheus `/metrics`、OTLP 异步导出、Playwright 前端 E2E 测试，以及覆盖 6 个套件 17 个场景的离线/在线 Agent Eval Harness。
 
 ## 支持范围
 
@@ -29,7 +26,7 @@ MultiClaw 是一个面向单机部署的多租户 AI Agent 运行时，提供工
 | Node.js | CI 使用 Node.js 22；前端开发建议保持一致 |
 | 数据库 | SQLite；Oracle MySQL 主版本 8，最低 `8.0.36`（支持 commercial 版本标识） |
 | macOS 沙箱 | Seatbelt（`sandbox-exec`） |
-| Linux 沙箱 | nsjail，需部署方安装并配置 |
+| Linux 沙箱 | `nsjail` 或容器沙箱（Docker / Podman + 域名白名单出站代理） |
 | 部署拓扑 | 单进程、单机 `standalone`；不支持多副本集群 |
 
 ## 快速开始
@@ -109,35 +106,38 @@ plan: 检查项目文档，列出需要更新的内容并提出修改建议
 
 ## 架构概览
 
-![MultiClaw 分层架构：交互、接口与认证、Agent 编排、工具与治理、持久化与执行](docs/assets/multiclaw-architecture.svg)
+![MultiClaw 分层架构：交互层、接口与观测、Agent 编排、工具与治理、持久化与执行](docs/assets/multiclaw-architecture.svg)
 
-由 Web 交互到持久化与沙箱执行分为五层，租户作用域和事件进度贯穿各层。独立成员使用自己的 Run，Writer 的 worktree 改动必须经过审阅确认后才应用到主项目；SQLite 与 MySQL 是二选一的部署后端。
+由 Web 交互到持久化与沙箱执行分为五层，租户作用域、权限底线和事件/渠道通知贯穿各层。独立成员使用自己的 Run，Writer 的 worktree 改动必须经过审阅确认后才应用到主项目；SQLite 与 MySQL 是二选一的部署后端。
 
 <details>
 <summary>查看文本版架构图</summary>
 
 ```mermaid
 flowchart LR
-    Browser[浏览器 / React] --> API[FastAPI / Auth]
+    Browser[浏览器 / React 19 + assistant-ui] --> API[FastAPI / Auth / HMAC / Metrics]
     API --> Context[TenantContext]
     Context --> UOW[TenantUnitOfWork]
-    Context --> Pool[RuntimePool]
-    UOW --> DB[(SQLite / MySQL)]
-    Pool --> Workflow[Workflow / Approvals]
+    Context --> Pool[RuntimePool · 模型降级 / 缓存]
+    Context --> Triggers[Triggers / Webhooks / Channels]
+    UOW --> DB[(SQLite / MySQL 8)]
+    Pool --> Workflow[Workflow / Trace / Fork]
+    Pool --> Knowledge[Memory & Hybrid RAG]
+    Pool --> Governance[声明式权限 · Secret · 沙箱/代理]
     Pool --> Events[EventRouter / SSE]
-    Pool --> Secrets[SecretResolver]
     Workflow --> DB
-    Secrets --> DB
+    Knowledge --> DB
+    Triggers --> DB
     Context --> Collaboration[CollaborationService / Team]
     Collaboration --> Members[独立成员 Run]
     Collaboration --> DB
-    Members --> Isolated[Git worktree / 原生沙箱]
-    Isolated -->|Diff 审阅确认后应用| Project[主项目]
+    Members --> Isolated[Git worktree / 原生或容器沙箱]
+    Isolated -->|Diff + digest 审阅确认| Project[主项目]
 ```
 
 </details>
 
-认证成功后，服务端从用户的默认工作区构造租户上下文；仓储、运行时、工作流和事件订阅都使用该上下文缩小作用域。完整的不变量、故障恢复和数据生命周期见[架构说明](docs/architecture.md)。
+认证成功后，服务端从用户的默认工作区构造租户上下文；仓储、运行时、知识库、触发器、工作流和事件订阅都使用该上下文缩小作用域。完整的不变量、故障恢复和数据生命周期见[架构说明](docs/architecture.md)。
 
 ## 文档导航
 
@@ -159,13 +159,15 @@ flowchart LR
 
 ```bash
 uv run python scripts/check_docs.py
+uv run python scripts/run_evals.py --mode offline
 uv run pytest -q
 cd frontend
 npm run lint
 npm run build
+npm run test:e2e
 ```
 
-MySQL、原生沙箱和前端浏览器验证需要额外环境，具体门禁和跳过语义见[测试指南](docs/testing.md)。
+MySQL、原生沙箱和在线评测模式需要额外环境，具体门禁和跳过语义见[测试指南](docs/testing.md)。
 
 ## 参与贡献
 
@@ -185,4 +187,4 @@ MySQL、原生沙箱和前端浏览器验证需要额外环境，具体门禁和
 - 每个用户当前绑定一个默认工作区，不提供工作区切换或平台超级管理员能力。
 - 单个 run 内的工具执行保持串行；只读工具的并行调度属于受限选项。
 - Secret 使用部署 keyring，不集成 KMS、Vault 或平台托管密钥服务。
-- Linux 原生沙箱需要部署方提供 nsjail；开发不安全模式不能视为生产替代方案。
+- Linux 沙箱需要部署方提供 `nsjail` 或容器运行时（Docker / Podman）；开发不安全模式（`host_unsafe_dev_only`）不能视为生产替代方案。
