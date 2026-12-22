@@ -24,7 +24,7 @@ _PREFERENCE_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"(?i)\b(?:always|never)\s+(?:use|write|reply|format|respond|run|include|avoid)\b"),
     re.compile(r"(?i)\bmy\s+preference\s+is\b"),
     re.compile(r"(?i)\bremember\s+(?:that|to)\b"),
-    re.compile(r"(?i)\b(?:switched|switch|migrate|migrated|moved|move)\s+(?:from\s+\S+\s+)?to\b"),
+    re.compile(r"(?i)\b(?:switched|switch|migrate|migrated|moved|move)\s+(?:\w+\s+){0,2}(?:from\s+\S+\s+)?to\b"),
     re.compile(r"(?:偏好|默认使用|总是使用|请总是|不要使用|请不要|请记住|记住|以后都|回复用|改用|换成|不再使用)"),
 )
 

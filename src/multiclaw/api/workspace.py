@@ -302,6 +302,27 @@ async def read_workspace_diff(
     }
 
 
+@router.get("/workspace/rules")
+async def read_workspace_rules(
+    request: Request,
+    context: TenantContext = Depends(tenant_context),
+):
+    from multiclaw.agent.instructions import load_project_instructions
+
+    workspace_root = _resolve_workspace_root(request, context)
+    if not workspace_root.exists():
+        return {"rules": []}
+    rules = [
+        {
+            "path": path,
+            "content": str(redact(content)),
+            "bytes": len(content.encode("utf-8")),
+        }
+        for path, content in load_project_instructions(workspace_root.resolve())
+    ]
+    return {"rules": rules}
+
+
 @router.get("/audit-logs")
 async def list_audit_logs(
     session_id: str | None = Query(default=None, max_length=64),

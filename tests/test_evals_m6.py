@@ -21,6 +21,8 @@ async def test_offline_evals_all_suites_pass():
         "tool_recovery",
         "planner_dag",
         "security_boundaries",
+        "rag_retrieval",
+        "memory_consolidation",
     }
 
     report = await run_offline_evals()
@@ -56,4 +58,6 @@ def test_run_evals_cli_outputs_json_report(tmp_path: Path):
         "tool_recovery",
         "planner_dag",
         "security_boundaries",
+        "rag_retrieval",
+        "memory_consolidation",
     }

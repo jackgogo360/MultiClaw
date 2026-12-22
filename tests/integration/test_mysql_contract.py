@@ -176,7 +176,7 @@ async def test_mysql_baseline_schema_contract(isolated_mysql_database_url):
                 )
             )
 
-        assert revision == "20261201_0006"
+        assert revision == "20261221_0007"
         assert table_names - {"alembic_version"} == {
             "agent_jobs",
             "agent_runs",

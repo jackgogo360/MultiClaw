@@ -122,7 +122,7 @@ git status --short
 
 ## Agent 评测基准（Eval Harness）
 
-仓库内建确定性离线评测与可选在线对比入口，覆盖上下文压缩保留、工具失败恢复与 SSRF 防护、Planner DAG 校验与安全边界规则：
+仓库内建确定性离线评测（6 个测试套件、17 个核心场景）与可选在线对比入口，覆盖上下文压缩保留、工具失败恢复与 SSRF 防护、Planner DAG 校验、安全边界规则、RAG 混合检索重排/增量同步以及长期记忆提炼消解：
 
 ```bash
 uv run python scripts/run_evals.py --mode offline

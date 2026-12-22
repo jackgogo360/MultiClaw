@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from fnmatch import fnmatch
 from pathlib import Path
 from typing import Any, Literal
@@ -65,6 +66,7 @@ class DocumentUpsertRequest(BaseModel):
 class WorkspaceIndexRequest(BaseModel):
     globs: list[str] = Field(default_factory=lambda: list(_DEFAULT_INDEX_GLOBS), max_length=32)
     max_files: int = Field(default=_MAX_INDEX_FILES, ge=1, le=200)
+    prune_missing: bool = False
 
 
 class KnowledgeSearchRequest(BaseModel):
@@ -356,6 +358,17 @@ async def list_document_chunks(
     return {"document": _document_payload(doc), "chunks": chunks}
 
 
+@router.delete("/knowledge/documents/{document_id}")
+async def delete_knowledge_document(
+    document_id: str,
+    uow: TenantUnitOfWork = Depends(tenant_uow),
+):
+    deleted = await uow.knowledge.delete_document(document_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Document not found")
+    return {"deleted": True, "id": document_id}
+
+
 @router.post("/knowledge/collections/{collection_id}/documents", status_code=201)
 async def upsert_collection_document(
     collection_id: str,
@@ -489,9 +502,18 @@ async def index_workspace_files(
             continue
         candidates.append((path, rel_posix))
 
+    existing_docs = await uow.knowledge.list_documents(collection_id)
+    existing_by_path = {doc.source_path: doc for doc in existing_docs if doc.source_path}
+    seen_paths: set[str] = set()
+
     settings = getattr(request.app.state, "settings", None)
     secret_resolver = getattr(request.app.state, "secret_resolver", None)
     indexed: list[dict[str, Any]] = []
+    added = 0
+    updated = 0
+    skipped = 0
+    pruned = 0
+
     for path, rel_posix in candidates:
         try:
             raw_bytes = path.read_bytes()
@@ -501,6 +523,14 @@ async def index_workspace_files(
             continue
         if not text.strip():
             continue
+        seen_paths.add(rel_posix)
+        digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        prev = existing_by_path.get(rel_posix)
+        if prev is not None and prev.content_sha256 == digest:
+            skipped += 1
+            indexed.append(_document_payload(prev))
+            continue
+
         chunks = chunk_document_text(text)
         embeddings = (
             await compute_embeddings(
@@ -520,9 +550,29 @@ async def index_workspace_files(
             chunks=chunks,
             embeddings=embeddings,
         )
+        if prev is None:
+            added += 1
+        else:
+            updated += 1
         indexed.append(_document_payload(saved))
 
-    return {"indexed_files": len(indexed), "documents": indexed}
+    if body.prune_missing:
+        for src_path, prev_doc in existing_by_path.items():
+            if src_path in seen_paths:
+                continue
+            src_name = Path(src_path).name
+            if any(fnmatch(src_name, pattern) or fnmatch(src_path, pattern) for pattern in globs):
+                if await uow.knowledge.delete_document(prev_doc.document_id):
+                    pruned += 1
+
+    return {
+        "indexed_files": added + updated,
+        "added": added,
+        "updated": updated,
+        "skipped": skipped,
+        "pruned": pruned,
+        "documents": indexed,
+    }
 
 
 @router.post("/knowledge/search")

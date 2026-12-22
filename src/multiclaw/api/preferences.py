@@ -12,12 +12,24 @@ from sqlalchemy import select
 
 from multiclaw.api.dependencies import tenant_context, tenant_uow
 from multiclaw.planner.models import PlanningMode
-from multiclaw.storage.repositories.preferences import TenantPreferencesRecord
+from multiclaw.storage.repositories.preferences import (
+    _UNSET,
+    PromptTemplateRecord,
+    TenantPreferencesRecord,
+)
 from multiclaw.storage.schema import memory_entries
 from multiclaw.storage.uow import TenantUnitOfWork
 from multiclaw.tenancy import TenantContext
 
 router = APIRouter(prefix="/api")
+
+
+class PromptTemplateInput(BaseModel):
+    id: str | None = Field(default=None, max_length=64)
+    name: str = Field(..., min_length=1, max_length=48)
+    title: str | None = Field(default=None, max_length=80)
+    content: str = Field(..., min_length=1, max_length=4000)
+    description: str = Field(default="", max_length=200)
 
 
 class PreferencesUpdateRequest(BaseModel):
@@ -26,6 +38,8 @@ class PreferencesUpdateRequest(BaseModel):
     fallback_models: list[str] = Field(default_factory=list, max_length=16)
     disabled_mcp_servers: list[str] = Field(default_factory=list, max_length=64)
     disabled_skills: list[str] = Field(default_factory=list, max_length=128)
+    custom_instructions: str | None = Field(default=None, max_length=4000)
+    prompt_templates: list[PromptTemplateInput] | None = Field(default=None, max_length=30)
 
 
 def configured_model_ids(settings) -> list[str]:
@@ -52,6 +66,16 @@ def _provider_for_model(settings, model_id: str) -> str:
     return str(settings.llm.default_provider)
 
 
+def _template_payload(item: PromptTemplateRecord) -> dict[str, Any]:
+    return {
+        "id": item.id,
+        "name": item.name,
+        "title": item.title,
+        "content": item.content,
+        "description": item.description,
+    }
+
+
 def _preferences_payload(record: TenantPreferencesRecord) -> dict[str, Any]:
     return {
         "default_model": record.default_model,
@@ -59,6 +83,8 @@ def _preferences_payload(record: TenantPreferencesRecord) -> dict[str, Any]:
         "fallback_models": list(record.fallback_models),
         "disabled_mcp_servers": list(record.disabled_mcp_servers),
         "disabled_skills": list(record.disabled_skills),
+        "custom_instructions": record.custom_instructions,
+        "prompt_templates": [_template_payload(item) for item in record.prompt_templates],
         "updated_at": record.updated_at,
     }
 
@@ -137,14 +163,90 @@ async def update_preferences(
             fallbacks.append(trimmed)
 
     planning_mode = body.default_planning_mode.value if body.default_planning_mode is not None else None
+    instructions_arg = body.custom_instructions if "custom_instructions" in body.model_fields_set else _UNSET
+    templates_arg = (
+        [item.model_dump() for item in (body.prompt_templates or [])]
+        if "prompt_templates" in body.model_fields_set
+        else _UNSET
+    )
     updated = await uow.preferences.upsert(
         default_model=default_model,
         default_planning_mode=planning_mode,
         fallback_models=fallbacks,
         disabled_mcp_servers=body.disabled_mcp_servers,
         disabled_skills=body.disabled_skills,
+        custom_instructions=instructions_arg,
+        prompt_templates=templates_arg,
     )
     return _preferences_payload(updated)
+
+
+@router.get("/prompt-templates")
+async def list_prompt_templates(uow: TenantUnitOfWork = Depends(tenant_uow)):
+    record = await uow.preferences.get()
+    return {"prompt_templates": [_template_payload(item) for item in record.prompt_templates]}
+
+
+@router.post("/prompt-templates", status_code=201)
+async def create_prompt_template(
+    body: PromptTemplateInput,
+    uow: TenantUnitOfWork = Depends(tenant_uow),
+):
+    current = await uow.preferences.get()
+    slug = body.name.strip().lower().lstrip("/")
+    existing_list = [
+        {
+            "id": item.id,
+            "name": item.name,
+            "title": item.title,
+            "content": item.content,
+            "description": item.description,
+        }
+        for item in current.prompt_templates
+        if item.name != slug and (not body.id or item.id != body.id)
+    ]
+    created_payload = {
+        "id": body.id,
+        "name": slug,
+        "title": body.title or slug,
+        "content": body.content,
+        "description": body.description,
+    }
+    updated = await uow.preferences.upsert(
+        default_model=current.default_model,
+        default_planning_mode=current.default_planning_mode,
+        fallback_models=current.fallback_models,
+        disabled_mcp_servers=current.disabled_mcp_servers,
+        disabled_skills=current.disabled_skills,
+        prompt_templates=[created_payload, *existing_list],
+    )
+    created = next(
+        (item for item in updated.prompt_templates if item.name == slug or (body.id and item.id == body.id)),
+        None,
+    )
+    if created is None:
+        raise HTTPException(status_code=422, detail="Invalid prompt template name or content")
+    return _template_payload(created)
+
+
+@router.delete("/prompt-templates/{template_id}")
+async def delete_prompt_template(
+    template_id: str,
+    uow: TenantUnitOfWork = Depends(tenant_uow),
+):
+    current = await uow.preferences.get()
+    remaining = [item for item in current.prompt_templates if item.id != template_id]
+    if len(remaining) == len(current.prompt_templates):
+        raise HTTPException(status_code=404, detail="Prompt template not found")
+    await uow.preferences.upsert(
+        default_model=current.default_model,
+        default_planning_mode=current.default_planning_mode,
+        fallback_models=current.fallback_models,
+        disabled_mcp_servers=current.disabled_mcp_servers,
+        disabled_skills=current.disabled_skills,
+        prompt_templates=remaining,
+    )
+    return {"deleted": True, "id": template_id}
 
 
 @router.get("/runtime/capabilities")

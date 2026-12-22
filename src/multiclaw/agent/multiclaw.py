@@ -695,6 +695,7 @@ class MultiClawAgent(ToolCallAgent):
         pinned_context: list[tuple[str, str]] | None = None,
         pinned_ref_summaries: list[dict[str, Any]] | None = None,
         pinned_skills: list[str] | None = None,
+        custom_instructions: str | None = None,
     ) -> AsyncIterator[dict[str, Any]]:
         del run_lease, workflow_recovery
         logger.info("handle_message_stream: %r", user_input[:80])
@@ -744,6 +745,7 @@ class MultiClawAgent(ToolCallAgent):
                     context_window_limit=self.settings.memory.context_window_limit,
                     skill_prompts=skill_prompts,
                     pinned_context=list(pinned_context or []),
+                    custom_instructions=custom_instructions,
                 )
             )
             recalled_items = list(getattr(context_report, "recalled_items", ()) or ())
