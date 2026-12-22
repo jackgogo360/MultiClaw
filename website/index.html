@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-lang="zh">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MultiClaw — 单机多租户 AI Agent 运行时</title>
+  <meta name="description" content="面向单机部署的多租户 AI Agent 运行时：持久化工作流、Hybrid RAG、子 Agent 团队协作、Cron/Webhook 与沙箱隔离。" />
+  <link rel="icon" href="assets/img/multiclaw.png" type="image/png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="assets/css/site.css" />
+  <script>
+    (function(){
+      var p = new URLSearchParams(window.location.search).get("lang");
+      var s = null;
+      try { s = localStorage.getItem("multiclaw_lang"); } catch (e) {}
+      var l = (p === "zh" || p === "en") ? p : ((s === "zh" || s === "en") ? s : "zh");
+      document.documentElement.dataset.lang = l;
+      document.documentElement.lang = l === "en" ? "en" : "zh-CN";
+    })();
+  </script>
+</head>
+<body data-title-zh="MultiClaw — 单机多租户 AI Agent 运行时" data-title-en="MultiClaw — Standalone Multi-Tenant AI Agent Runtime" data-desc-zh="面向单机部署的多租户 AI Agent 运行时：持久化工作流、Hybrid RAG、子 Agent 团队协作、Cron/Webhook 与沙箱隔离。" data-desc-en="Standalone multi-tenant AI Agent runtime with durable workflows, Hybrid RAG, sub-agent teams, automations, and sandboxes.">
+  <header class="site-header">
+    <div class="header-inner">
+      <div style="display:flex;align-items:center;gap:12px;">
+        <a href="index.html" class="brand">
+          <img src="assets/img/multiclaw.png" alt="MultiClaw logo" width="32" height="32" />
+          <span>MultiClaw</span>
+          <span class="brand-version">v0.1.0-dev</span>
+        </a>
+      </div>
+      <nav class="top-nav" aria-label="Primary navigation">
+        <a href="index.html" class="active"><span class="t-zh">概览</span><span class="t-en">Overview</span></a><a href="architecture.html"><span class="t-zh">架构</span><span class="t-en">Architecture</span></a><a href="memory-rag.html"><span class="t-zh">RAG 记忆</span><span class="t-en">Memory & RAG</span></a><a href="security-sandbox.html"><span class="t-zh">安全沙箱</span><span class="t-en">Security</span></a><a href="api-reference.html"><span class="t-zh">API</span><span class="t-en">API</span></a><a href="quickstart.html"><span class="t-zh">快速开始</span><span class="t-en">Quickstart</span></a>
+      </nav>
+      <div class="header-actions">
+        <div class="lang-switch" role="group" aria-label="Language switcher">
+          <button type="button" class="lang-btn" data-set-lang="zh" aria-pressed="true">中文</button>
+          <button type="button" class="lang-btn" data-set-lang="en" aria-pressed="false">EN</button>
+        </div>
+        <a class="gh-link" href="https://github.com/jackgogo360/MultiClaw" target="_blank" rel="noopener noreferrer">GitHub</a>
+        
+      </div>
+    </div>
+  </header>
+  <main class="home-main">
+    <section class="hero">
+      <div>
+        <span class="hero-kicker"><span class="t-zh">单机多租户 AI Agent 运行时</span><span class="t-en">Standalone Multi-Tenant Agent Runtime</span></span>
+        <h1><span class="t-zh">可协作 · 可记忆 · 可恢复 · 可治理的 AI Agent 运行时</span><span class="t-en">Collaborate, Remember, Recover, and Govern AI Agents</span></h1>
+        <p class="hero-lead"><span class="t-zh">MultiClaw 在单进程 FastAPI 运行时中结合持久化工作流、Hybrid RAG 知识库、子 Agent Git worktree 团队协作与多后端沙箱隔离，配套 React 19 工作台，原生支持 SQLite 与 Oracle MySQL 8。</span><span class="t-en">MultiClaw unifies durable workflows, Hybrid RAG memory, sub-agent Git worktree teams, and multi-backend sandboxing inside a single-process FastAPI runtime with a React 19 console and SQLite / Oracle MySQL 8 parity.</span></p>
+        <div class="btn-row">
+          <a href="quickstart.html" class="btn-primary"><span class="t-zh">快速开始</span><span class="t-en">Get Started</span></a>
+          <a href="architecture.html" class="btn-secondary"><span class="t-zh">探索五层架构</span><span class="t-en">Explore Architecture</span></a>
+          <a href="api-reference.html" class="btn-secondary"><span class="t-zh">API 参考</span><span class="t-en">API Reference</span></a>
+        </div>
+      </div>
+      <div class="hero-visual">
+        <img src="assets/img/multiclaw.png" alt="MultiClaw logo" class="hero-logo-card" />
+        <div class="hero-specs">
+          <div class="spec-pill"><strong>Python 3.12+ / FastAPI</strong><span><span class="t-zh">单进程异步运行时</span><span class="t-en">Async standalone runtime</span></span></div>
+          <div class="spec-pill"><strong>React 19 / assistant-ui</strong><span><span class="t-zh">流式交互与 Diff 审阅</span><span class="t-en">Streaming UI & Diff review</span></span></div>
+          <div class="spec-pill"><strong>SQLite &amp; MySQL 8</strong><span><span class="t-zh">7 版本 Alembic 双库迁移</span><span class="t-en">7-revision dual-DB schema</span></span></div>
+          <div class="spec-pill"><strong>Seatbelt · nsjail · Container</strong><span><span class="t-zh">权限规则与出站白名单代理</span><span class="t-en">Rule governance & egress proxy</span></span></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section-block">
+      <div class="section-head">
+        <div>
+          <h2><span class="t-zh">核心能力全景</span><span class="t-en">Platform Capabilities at a Glance</span></h2>
+          <p><span class="t-zh">点击图片可放大查看全览；下方专题页按模块展开具体设计与接口契约。</span><span class="t-en">Click the infographic to zoom; explore dedicated topic pages below for implementation details.</span></p>
+        </div>
+      </div>
+      <div class="poster-frame">
+        <img src="assets/img/multiclaw-capabilities.png" data-zoomable="true" alt="MultiClaw capabilities overview" />
+        <div class="poster-caption">
+          <span><span class="t-zh">MultiClaw 核心能力图谱：多 Agent 自动化、持久执行与 RAG、上下文交付与租户治理</span><span class="t-en">MultiClaw capabilities: multi-agent automation, durable execution & RAG, context delivery, and governance</span></span>
+          <span><span class="t-zh">点击查看大图</span><span class="t-en">Click to zoom</span></span>
+        </div>
+      </div>
+    </section>
+
+    <section class="section-block">
+      <div class="section-head">
+        <div>
+          <h2><span class="t-zh">专题文档与模块指南（共 12 页）</span><span class="t-en">Explore Modules & Guides (12 Pages)</span></h2>
+          <p><span class="t-zh">所有模块严格遵循租户作用域隔离、敏感信息脱敏与双数据库一致性约束。</span><span class="t-en">Every subsystem adheres to strict tenant isolation, redaction hygiene, and SQLite/MySQL parity.</span></p>
+        </div>
+      </div>
+      <div class="card-grid">
+        <a class="feature-card" href="architecture.html">
+          <div>
+            <span class="card-tag"><span class="t-zh">架构</span><span class="t-en">Architecture</span></span>
+            <h3><span class="t-zh">五层分层架构</span><span class="t-en">5-Layer Architecture</span></h3>
+            <p><span class="t-zh">TenantContext 贯穿交互、接口、编排、治理与存储层，严格限制单机多租户边界。</span><span class="t-en">TenantContext narrows identity across UI, API, orchestration, safety, and dual-DB storage.</span></p>
+          </div>
+          <span class="card-link-hint"><span class="t-zh">查看详情 →</span><span class="t-en">Read more →</span></span>
+        </a>
+        <a class="feature-card" href="models-context.html">
+          <div>
+            <span class="card-tag"><span class="t-zh">智能</span><span class="t-en">Intelligence</span></span>
+            <h3><span class="t-zh">模型路由与自定义指令</span><span class="t-en">Model Routing & Instructions</span></h3>
+            <p><span class="t-zh">请求级模型覆写、安全降级链、Prompt Caching、自定义系统指令与 /slash 模板。</span><span class="t-en">Request overrides, safe failover, Prompt Caching, custom system instructions, and /slash templates.</span></p>
+          </div>
+          <span class="card-link-hint"><span class="t-zh">查看详情 →</span><span class="t-en">Read more →</span></span>
+        </a>
+        <a class="feature-card" href="memory-rag.html">
+          <div>
+            <span class="card-tag"><span class="t-zh">知识</span><span class="t-en">Knowledge</span></span>
+            <h3><span class="t-zh">长期记忆与 Hybrid RAG</span><span class="t-en">Memory & Hybrid RAG</span></h3>
+            <p><span class="t-zh">自动记忆提炼消解、PDF/DOCX/CSV/MD 富文本解析、SHA-256 增量同步与 RRF 溯源。</span><span class="t-en">Auto memory distillation, rich parsers (PDF/DOCX/CSV/MD), SHA-256 sync, and RRF citations.</span></p>
+          </div>
+          <span class="card-link-hint"><span class="t-zh">查看详情 →</span><span class="t-en">Read more →</span></span>
+        </a>
+        <a class="feature-card" href="workflows-plans.html">
+          <div>
+            <span class="card-tag"><span class="t-zh">编排</span><span class="t-en">Orchestration</span></span>
+            <h3><span class="t-zh">Durable Plans · Trace · Fork</span><span class="t-en">Durable Plans, Trace & Fork</span></h3>
+            <p><span class="t-zh">版本化 DAG 计划审核、租约与检查点崩溃恢复、Run Trace 时间线回放与历史分叉。</span><span class="t-en">Versioned DAG plan approvals, crash recovery checkpoints, Trace timeline, and Checkpoint Fork.</span></p>
+          </div>
+          <span class="card-link-hint"><span class="t-zh">查看详情 →</span><span class="t-en">Read more →</span></span>
+        </a>
+        <a class="feature-card" href="collaboration.html">
+          <div>
+            <span class="card-tag"><span class="t-zh">协作</span><span class="t-en">Collaboration</span></span>
+            <h3><span class="t-zh">子 Agent 与 Agent Team</span><span class="t-en">Sub-Agents & Agent Teams</span></h3>
+            <p><span class="t-zh">并行只读调研与 2–6 人团队任务板，Git worktree 隔离修改需 Diff+digest 审阅应用。</span><span class="t-en">Parallel read-only sub-agents and 2–6 member teams with isolated Git worktree review gates.</span></p>
+          </div>
+          <span class="card-link-hint"><span class="t-zh">查看详情 →</span><span class="t-en">Read more →</span></span>
+        </a>
+        <a class="feature-card" href="automations.html">
+          <div>
+            <span class="card-tag"><span class="t-zh">自动化</span><span class="t-en">Automation</span></span>
+            <h3><span class="t-zh">Cron · Webhook · 通知渠道</span><span class="t-en">Cron, Webhooks & Channels</span></h3>
+            <p><span class="t-zh">幂等 Cron/一次性定时任务、HMAC 防重放 Webhook，以及 Slack/Discord/飞书/企微推送。</span><span class="t-en">Idempotent cron/one-off triggers, HMAC replay-safe webhooks, and Slack/Discord/Feishu/WeCom alerts.</span></p>
+          </div>
+          <span class="card-link-hint"><span class="t-zh">查看详情 →</span><span class="t-en">Read more →</span></span>
+        </a>
+        <a class="feature-card" href="security-sandbox.html">
+          <div>
+            <span class="card-tag"><span class="t-zh">治理</span><span class="t-en">Governance</span></span>
+            <h3><span class="t-zh">安全模型与多后端沙箱</span><span class="t-en">Security & Multi-Sandbox</span></h3>
+            <p><span class="t-zh">声明式权限规则、Deployment Keyring 加密，以及 Seatbelt、nsjail 与容器白名单代理沙箱。</span><span class="t-en">Declarative allow/deny/ask rules, keyring encryption, and Seatbelt/nsjail/container proxy sandboxes.</span></p>
+          </div>
+          <span class="card-link-hint"><span class="t-zh">查看详情 →</span><span class="t-en">Read more →</span></span>
+        </a>
+        <a class="feature-card" href="web-console.html">
+          <div>
+            <span class="card-tag"><span class="t-zh">界面</span><span class="t-en">Console</span></span>
+            <h3><span class="t-zh">React 19 生产力工作台</span><span class="t-en">React 19 Workspace UI</span></h3>
+            <p><span class="t-zh">流式对话、@ / 引用栏、文件树与 Git Diff 抽屉、9 栏设置中心及会话全文检索导出。</span><span class="t-en">Streaming chat, @ / context bar, file/Diff drawer, 9-tab workspace settings, and session export.</span></p>
+          </div>
+          <span class="card-link-hint"><span class="t-zh">查看详情 →</span><span class="t-en">Read more →</span></span>
+        </a>
+        <a class="feature-card" href="api-reference.html">
+          <div>
+            <span class="card-tag"><span class="t-zh">接口</span><span class="t-en">API</span></span>
+            <h3><span class="t-zh">HTTP / SSE 接口全览</span><span class="t-en">HTTP & SSE API Reference</span></h3>
+            <p><span class="t-zh">支持实时过滤的完整公开路由索引，覆盖会话、聊天流、RAG、协作、自动化与运维监控。</span><span class="t-en">Filterable index of public routes spanning auth, chat SSE, RAG, teams, triggers, and /metrics.</span></p>
+          </div>
+          <span class="card-link-hint"><span class="t-zh">查看详情 →</span><span class="t-en">Read more →</span></span>
+        </a>
+        <a class="feature-card" href="testing-evals.html">
+          <div>
+            <span class="card-tag"><span class="t-zh">质量</span><span class="t-en">Quality</span></span>
+            <h3><span class="t-zh">测试矩阵与 Eval Harness</span><span class="t-en">Testing & Eval Harness</span></h3>
+            <p><span class="t-zh">1,850+ 后端用例、Playwright E2E 闭环与 6 套件 17 场景的离线/在线回归评测基准。</span><span class="t-en">1,850+ backend tests, Playwright E2E coverage, and a 6-suite / 17-scenario Eval Harness.</span></p>
+          </div>
+          <span class="card-link-hint"><span class="t-zh">查看详情 →</span><span class="t-en">Read more →</span></span>
+        </a>
+        <a class="feature-card" href="quickstart.html">
+          <div>
+            <span class="card-tag"><span class="t-zh">部署</span><span class="t-en">Deployment</span></span>
+            <h3><span class="t-zh">快速开始与配置参考</span><span class="t-en">Quickstart & Configuration</span></h3>
+            <p><span class="t-zh">1 分钟初始化 SQLite 开发环境或接入 Oracle MySQL 8，覆盖 20 组 TOML/环境变量配置。</span><span class="t-en">Set up SQLite in one minute or connect Oracle MySQL 8 across 20 TOML/env config groups.</span></p>
+          </div>
+          <span class="card-link-hint"><span class="t-zh">查看详情 →</span><span class="t-en">Read more →</span></span>
+        </a>
+      </div>
+    </section>
+  </main>
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div><span class="t-zh">MultiClaw · Apache License 2.0 · 单机多租户 AI Agent 运行时（开发基线 v0.1.0）</span><span class="t-en">MultiClaw · Apache License 2.0 · Standalone Multi-Tenant AI Agent Runtime (dev baseline v0.1.0)</span></div>
+      <div class="footer-links">
+        <a href="quickstart.html"><span class="t-zh">快速开始</span><span class="t-en">Quickstart</span></a>
+        <a href="api-reference.html"><span class="t-zh">API 全览</span><span class="t-en">API Reference</span></a>
+        <a href="testing-evals.html"><span class="t-zh">测试与 Eval</span><span class="t-en">Testing & Evals</span></a>
+        <a href="https://github.com/jackgogo360/MultiClaw" target="_blank" rel="noopener noreferrer"><span class="t-zh">GitHub 仓库</span><span class="t-en">Repository</span></a>
+      </div>
+    </div>
+  </footer>
+  <div id="image-lightbox" class="lightbox" hidden>
+    <button type="button" id="lightbox-close" class="lightbox-close"><span class="t-zh">关闭 (Esc)</span><span class="t-en">Close (Esc)</span></button>
+    <img id="lightbox-image" alt="" />
+  </div>
+  <script src="assets/js/site.js"></script>
+</body>
+</html>

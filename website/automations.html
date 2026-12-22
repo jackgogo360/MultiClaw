@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-lang="zh">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>定时任务与通知渠道 — MultiClaw</title>
+  <meta name="description" content="MultiClaw 定时 Cron 与一次性触发器、HMAC-SHA256 入站 Webhook 以及 Slack/Discord/飞书/企微出站通知渠道。" />
+  <link rel="icon" href="assets/img/multiclaw.png" type="image/png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="assets/css/site.css" />
+  <script>
+    (function(){
+      var p = new URLSearchParams(window.location.search).get("lang");
+      var s = null;
+      try { s = localStorage.getItem("multiclaw_lang"); } catch (e) {}
+      var l = (p === "zh" || p === "en") ? p : ((s === "zh" || s === "en") ? s : "zh");
+      document.documentElement.dataset.lang = l;
+      document.documentElement.lang = l === "en" ? "en" : "zh-CN";
+    })();
+  </script>
+</head>
+<body data-title-zh="定时任务与通知渠道 — MultiClaw" data-title-en="Automations &amp; Channels — MultiClaw" data-desc-zh="MultiClaw 定时 Cron 与一次性触发器、HMAC-SHA256 入站 Webhook 以及 Slack/Discord/飞书/企微出站通知渠道。" data-desc-en="MultiClaw cron/one-off triggers, HMAC-SHA256 webhooks, and encrypted Slack/Discord/Feishu/WeCom notification channels.">
+  <header class="site-header">
+    <div class="header-inner">
+      <div style="display:flex;align-items:center;gap:12px;">
+        <a href="index.html" class="brand">
+          <img src="assets/img/multiclaw.png" alt="MultiClaw logo" width="32" height="32" />
+          <span>MultiClaw</span>
+          <span class="brand-version">v0.1.0-dev</span>
+        </a>
+      </div>
+      <nav class="top-nav" aria-label="Primary navigation">
+        <a href="index.html"><span class="t-zh">概览</span><span class="t-en">Overview</span></a><a href="architecture.html"><span class="t-zh">架构</span><span class="t-en">Architecture</span></a><a href="memory-rag.html"><span class="t-zh">RAG 记忆</span><span class="t-en">Memory & RAG</span></a><a href="security-sandbox.html"><span class="t-zh">安全沙箱</span><span class="t-en">Security</span></a><a href="api-reference.html"><span class="t-zh">API</span><span class="t-en">API</span></a><a href="quickstart.html"><span class="t-zh">快速开始</span><span class="t-en">Quickstart</span></a>
+      </nav>
+      <div class="header-actions">
+        <div class="lang-switch" role="group" aria-label="Language switcher">
+          <button type="button" class="lang-btn" data-set-lang="zh" aria-pressed="true">中文</button>
+          <button type="button" class="lang-btn" data-set-lang="en" aria-pressed="false">EN</button>
+        </div>
+        <a class="gh-link" href="https://github.com/jackgogo360/MultiClaw" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <button type="button" id="mobile-menu-btn" class="mobile-menu-btn" aria-expanded="false" aria-controls="docs-sidebar"><span class="t-zh">导航</span><span class="t-en">Menu</span></button>
+      </div>
+    </div>
+  </header>
+  <div class="docs-shell">
+    <aside id="docs-sidebar" class="sidebar" aria-label="Documentation navigation"><div class="sidebar-group"><div class="sidebar-title"><span class="t-zh">核心平台</span><span class="t-en">Core Platform</span></div><ul class="sidebar-links"><li><a href="index.html"><span class="t-zh">概览首页</span><span class="t-en">Overview</span></a></li><li><a href="architecture.html"><span class="t-zh">五层分层架构</span><span class="t-en">Architecture</span></a></li><li><a href="quickstart.html"><span class="t-zh">快速开始与部署</span><span class="t-en">Quickstart & Deploy</span></a></li></ul></div><div class="sidebar-group"><div class="sidebar-title"><span class="t-zh">运行时与智能</span><span class="t-en">Runtime & Intelligence</span></div><ul class="sidebar-links"><li><a href="models-context.html"><span class="t-zh">模型路由与上下文</span><span class="t-en">Models & Context</span></a></li><li><a href="memory-rag.html"><span class="t-zh">记忆与 Hybrid RAG</span><span class="t-en">Memory & Hybrid RAG</span></a></li><li><a href="workflows-plans.html"><span class="t-zh">工作流 · Plan · Trace</span><span class="t-en">Workflows, Plans & Trace</span></a></li><li><a href="collaboration.html"><span class="t-zh">子 Agent 与 Team</span><span class="t-en">Sub-Agents & Teams</span></a></li></ul></div><div class="sidebar-group"><div class="sidebar-title"><span class="t-zh">集成、界面与安全</span><span class="t-en">Integration, UI & Security</span></div><ul class="sidebar-links"><li><a href="automations.html" class="active"><span class="t-zh">定时任务与通知渠道</span><span class="t-en">Automations & Channels</span></a></li><li><a href="web-console.html"><span class="t-zh">Web 工作台与交互</span><span class="t-en">Web Console</span></a></li><li><a href="security-sandbox.html"><span class="t-zh">安全治理与沙箱</span><span class="t-en">Security & Sandbox</span></a></li></ul></div><div class="sidebar-group"><div class="sidebar-title"><span class="t-zh">参考与质量门禁</span><span class="t-en">Reference & Quality</span></div><ul class="sidebar-links"><li><a href="api-reference.html"><span class="t-zh">HTTP & SSE 接口全览</span><span class="t-en">API Reference</span></a></li><li><a href="testing-evals.html"><span class="t-zh">测试与 Eval 评测</span><span class="t-en">Testing & Evals</span></a></li></ul></div></aside>
+    <main class="article-panel">
+      <div class="breadcrumb">
+        <a href="index.html"><span class="t-zh">首页</span><span class="t-en">Home</span></a>
+        <span>/</span>
+        <span><span class="t-zh">集成、界面与安全</span><span class="t-en">Integration, UI & Security</span></span>
+      </div>
+      <h1><span class="t-zh">自动化调度、Webhook 与通知渠道</span><span class="t-en">Cron Triggers, Webhooks & Channels</span></h1>
+      <p class="article-lead"><span class="t-zh">从被动的聊天工具升级为主动执行引擎，全链路延续租户配额、防重放签名与 Anti-SSRF 边界。</span><span class="t-en">Turn MultiClaw into an event-driven runtime with idempotent cron triggers, HMAC webhooks, and multi-channel alerts.</span></p>
+      
+      <h2><span class="t-zh">单进程定时调度（Cron / One-off Triggers）</span><span class="t-en">In-Process Trigger Scheduler (Cron & One-off)</span></h2>
+      <p><span class="t-zh">无需外置 Celery 或独立队列进程，<code>TriggerSchedulerWorker</code> 随 FastAPI <code>lifespan</code> 启动，通过乐观锁与幂等投递日志保证精确一次（At-Most-Once Per Slot）触发：</span><span class="t-en">TriggerSchedulerWorker runs inside the FastAPI lifespan using optimistic locking and an idempotent delivery ledger (unique per trigger_id + slot):</span></p>
+      <ul>
+        <li><span class="t-zh"><strong>调度模式</strong>：支持标准 5 字段 <code>cron</code> 表达式 + IANA 时区（如 <code>Asia/Shanghai</code>、<code>America/Los_Angeles</code>）及 <code>one_off</code> 一次性时间戳。</span><span class="t-en"><strong>Schedules</strong>: 5-field cron expressions with explicit IANA timezones as well as one_off RFC-style timestamps.</span></li>
+        <li><span class="t-zh"><strong>配额与权限保护</strong>：触发 Run 受租户 <code>max_concurrent_runs_per_tenant</code> 与每日 Token 上限约束；自动运行遵循既定 <code>permission_rules</code>，遇高风险动作挂起为 <code>AWAITING_USER</code> 并通知。</span><span class="t-en"><strong>Quota &amp; Guardrails</strong>: runs respect tenant concurrency and daily token limits; guarded tools suspend as AWAITING_USER and notify.</span></li>
+        <li><span class="t-zh"><strong>历史溯源</strong>：<code>GET /api/triggers/{{id}}/deliveries</code> 展示每次触发槽位与对应 <code>run_id</code>。</span><span class="t-en"><strong>Delivery Audit</strong>: GET /api/triggers/{id}/deliveries tracks every scheduled slot and linked run_id.</span></li>
+      </ul>
+
+      <h2><span class="t-zh">防重放 Webhook 触发器与出站通知渠道</span><span class="t-en">Replay-Safe Webhooks & Outbound Channels</span></h2>
+      <div class="info-grid">
+        <div class="info-card">
+          <h3><span class="t-zh">HMAC-SHA256 入站 Webhook</span><span class="t-en">HMAC-SHA256 Inbound Webhooks</span></h3>
+          <p><span class="t-zh"><code>POST /api/webhooks/{{id}}</code> 强制校验 <code>X-MultiClaw-Timestamp</code> 与 <code>X-MultiClaw-Signature</code>，启用 300s 防重放窗口、64 KiB 负载限制与 <code>X-MultiClaw-Delivery</code> 幂等键；Secret 仅创建/轮换时展示一次。</span><span class="t-en">Verifies X-MultiClaw-Timestamp and X-MultiClaw-Signature within a 300s replay window, 64 KiB cap, and optional X-MultiClaw-Delivery idempotency key.</span></p>
+        </div>
+        <div class="info-card">
+          <h3><span class="t-zh">多平台出站通知渠道</span><span class="t-en">Encrypted Outbound Channels</span></h3>
+          <p><span class="t-zh">支持 Slack、Discord、飞书（Feishu）、企业微信（WeCom）及通用签名 Webhook。目标 URL 经过 Anti-SSRF 检查并用 Deployment Keyring 加密存储，在任务完成/失败/等待审批时推送脱敏摘要。</span><span class="t-en">Supports Slack, Discord, Feishu, WeCom, and generic signed webhooks with Anti-SSRF validation and encrypted target URLs.</span></p>
+        </div>
+      </div>
+      <nav class="pager" aria-label="Page pagination"><a href="collaboration.html" class="pager-link prev"><span class="pager-dir"><span class="t-zh">← 上一页</span><span class="t-en">← Previous</span></span><span class="pager-label"><span class="t-zh">子 Agent 与 Team</span><span class="t-en">Sub-Agents & Teams</span></span></a><a href="web-console.html" class="pager-link next"><span class="pager-dir"><span class="t-zh">下一页 →</span><span class="t-en">Next →</span></span><span class="pager-label"><span class="t-zh">Web 工作台与交互</span><span class="t-en">Web Console</span></span></a></nav>
+    </main>
+  </div>
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div><span class="t-zh">MultiClaw · Apache License 2.0 · 单机多租户 AI Agent 运行时（开发基线 v0.1.0）</span><span class="t-en">MultiClaw · Apache License 2.0 · Standalone Multi-Tenant AI Agent Runtime (dev baseline v0.1.0)</span></div>
+      <div class="footer-links">
+        <a href="quickstart.html"><span class="t-zh">快速开始</span><span class="t-en">Quickstart</span></a>
+        <a href="api-reference.html"><span class="t-zh">API 全览</span><span class="t-en">API Reference</span></a>
+        <a href="testing-evals.html"><span class="t-zh">测试与 Eval</span><span class="t-en">Testing & Evals</span></a>
+        <a href="https://github.com/jackgogo360/MultiClaw" target="_blank" rel="noopener noreferrer"><span class="t-zh">GitHub 仓库</span><span class="t-en">Repository</span></a>
+      </div>
+    </div>
+  </footer>
+  <div id="image-lightbox" class="lightbox" hidden>
+    <button type="button" id="lightbox-close" class="lightbox-close"><span class="t-zh">关闭 (Esc)</span><span class="t-en">Close (Esc)</span></button>
+    <img id="lightbox-image" alt="" />
+  </div>
+  <script src="assets/js/site.js"></script>
+</body>
+</html>

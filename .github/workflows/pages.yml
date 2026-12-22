@@ -1,0 +1,50 @@
+name: Deploy GitHub Pages
+
+on:
+  push:
+    branches: ["master"]
+    paths:
+      - "website/**"
+      - ".github/workflows/pages.yml"
+      - "multiclaw.png"
+      - "docs/assets/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Assemble static site artifact
+        run: |
+          mkdir -p _site/assets/img
+          cp -R website/. _site/
+          cp multiclaw.png _site/assets/img/multiclaw.png
+          cp docs/assets/multiclaw-capabilities.png _site/assets/img/multiclaw-capabilities.png
+          cp docs/assets/multiclaw-architecture.svg _site/assets/img/multiclaw-architecture.svg
+          touch _site/.nojekyll
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-24.04
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

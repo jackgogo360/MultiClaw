@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-lang="zh">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>子 Agent 与团队协作 — MultiClaw</title>
+  <meta name="description" content="MultiClaw 独立子 Agent、2–6 人 Agent Team 任务依赖调度、成员消息与 Git worktree 审阅交付门槛。" />
+  <link rel="icon" href="assets/img/multiclaw.png" type="image/png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="assets/css/site.css" />
+  <script>
+    (function(){
+      var p = new URLSearchParams(window.location.search).get("lang");
+      var s = null;
+      try { s = localStorage.getItem("multiclaw_lang"); } catch (e) {}
+      var l = (p === "zh" || p === "en") ? p : ((s === "zh" || s === "en") ? s : "zh");
+      document.documentElement.dataset.lang = l;
+      document.documentElement.lang = l === "en" ? "en" : "zh-CN";
+    })();
+  </script>
+</head>
+<body data-title-zh="子 Agent 与团队协作 — MultiClaw" data-title-en="Collaboration — MultiClaw" data-desc-zh="MultiClaw 独立子 Agent、2–6 人 Agent Team 任务依赖调度、成员消息与 Git worktree 审阅交付门槛。" data-desc-en="MultiClaw sub-agents, 2-6 member Agent Teams, dependency task boards, messaging, and Git worktree review gates.">
+  <header class="site-header">
+    <div class="header-inner">
+      <div style="display:flex;align-items:center;gap:12px;">
+        <a href="index.html" class="brand">
+          <img src="assets/img/multiclaw.png" alt="MultiClaw logo" width="32" height="32" />
+          <span>MultiClaw</span>
+          <span class="brand-version">v0.1.0-dev</span>
+        </a>
+      </div>
+      <nav class="top-nav" aria-label="Primary navigation">
+        <a href="index.html"><span class="t-zh">概览</span><span class="t-en">Overview</span></a><a href="architecture.html"><span class="t-zh">架构</span><span class="t-en">Architecture</span></a><a href="memory-rag.html"><span class="t-zh">RAG 记忆</span><span class="t-en">Memory & RAG</span></a><a href="security-sandbox.html"><span class="t-zh">安全沙箱</span><span class="t-en">Security</span></a><a href="api-reference.html"><span class="t-zh">API</span><span class="t-en">API</span></a><a href="quickstart.html"><span class="t-zh">快速开始</span><span class="t-en">Quickstart</span></a>
+      </nav>
+      <div class="header-actions">
+        <div class="lang-switch" role="group" aria-label="Language switcher">
+          <button type="button" class="lang-btn" data-set-lang="zh" aria-pressed="true">中文</button>
+          <button type="button" class="lang-btn" data-set-lang="en" aria-pressed="false">EN</button>
+        </div>
+        <a class="gh-link" href="https://github.com/jackgogo360/MultiClaw" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <button type="button" id="mobile-menu-btn" class="mobile-menu-btn" aria-expanded="false" aria-controls="docs-sidebar"><span class="t-zh">导航</span><span class="t-en">Menu</span></button>
+      </div>
+    </div>
+  </header>
+  <div class="docs-shell">
+    <aside id="docs-sidebar" class="sidebar" aria-label="Documentation navigation"><div class="sidebar-group"><div class="sidebar-title"><span class="t-zh">核心平台</span><span class="t-en">Core Platform</span></div><ul class="sidebar-links"><li><a href="index.html"><span class="t-zh">概览首页</span><span class="t-en">Overview</span></a></li><li><a href="architecture.html"><span class="t-zh">五层分层架构</span><span class="t-en">Architecture</span></a></li><li><a href="quickstart.html"><span class="t-zh">快速开始与部署</span><span class="t-en">Quickstart & Deploy</span></a></li></ul></div><div class="sidebar-group"><div class="sidebar-title"><span class="t-zh">运行时与智能</span><span class="t-en">Runtime & Intelligence</span></div><ul class="sidebar-links"><li><a href="models-context.html"><span class="t-zh">模型路由与上下文</span><span class="t-en">Models & Context</span></a></li><li><a href="memory-rag.html"><span class="t-zh">记忆与 Hybrid RAG</span><span class="t-en">Memory & Hybrid RAG</span></a></li><li><a href="workflows-plans.html"><span class="t-zh">工作流 · Plan · Trace</span><span class="t-en">Workflows, Plans & Trace</span></a></li><li><a href="collaboration.html" class="active"><span class="t-zh">子 Agent 与 Team</span><span class="t-en">Sub-Agents & Teams</span></a></li></ul></div><div class="sidebar-group"><div class="sidebar-title"><span class="t-zh">集成、界面与安全</span><span class="t-en">Integration, UI & Security</span></div><ul class="sidebar-links"><li><a href="automations.html"><span class="t-zh">定时任务与通知渠道</span><span class="t-en">Automations & Channels</span></a></li><li><a href="web-console.html"><span class="t-zh">Web 工作台与交互</span><span class="t-en">Web Console</span></a></li><li><a href="security-sandbox.html"><span class="t-zh">安全治理与沙箱</span><span class="t-en">Security & Sandbox</span></a></li></ul></div><div class="sidebar-group"><div class="sidebar-title"><span class="t-zh">参考与质量门禁</span><span class="t-en">Reference & Quality</span></div><ul class="sidebar-links"><li><a href="api-reference.html"><span class="t-zh">HTTP & SSE 接口全览</span><span class="t-en">API Reference</span></a></li><li><a href="testing-evals.html"><span class="t-zh">测试与 Eval 评测</span><span class="t-en">Testing & Evals</span></a></li></ul></div></aside>
+    <main class="article-panel">
+      <div class="breadcrumb">
+        <a href="index.html"><span class="t-zh">首页</span><span class="t-en">Home</span></a>
+        <span>/</span>
+        <span><span class="t-zh">运行时与智能</span><span class="t-en">Runtime & Intelligence</span></span>
+      </div>
+      <h1><span class="t-zh">多 Agent 协作与隔离交付</span><span class="t-en">Sub-Agents, Agent Teams & Worktree Delivery</span></h1>
+      <p class="article-lead"><span class="t-zh">在不失控的前提下并行协作：独立成员运行、任务图谱调度与不可绕过的 Diff + digest 审阅合并。</span><span class="t-en">Parallelize complex engineering tasks safely with isolated child runs, task graphs, and explicit worktree review gates.</span></p>
+      
+      <h2><span class="t-zh">两种协作形态与职责边界</span><span class="t-en">Two Collaboration Modes & Strict Boundaries</span></h2>
+      <div class="info-grid">
+        <div class="info-card">
+          <h3><span class="t-zh">只读子 Agent（Sub-Agents）</span><span class="t-en">Read-Only Sub-Agents</span></h3>
+          <p><span class="t-zh">在父 Run 内通过 <code>POST /api/agents</code> 并行委派研究任务，限制可用工具、执行轮次与 Token 配额，独立记录作用域事件。</span><span class="t-en">Dispatch parallel investigation subtasks via POST /api/agents with capped toolsets, turns, and quotas.</span></p>
+        </div>
+        <div class="info-card">
+          <h3><span class="t-zh">2–6 人 Agent Team</span><span class="t-en">2–6 Member Agent Teams</span></h3>
+          <p><span class="t-zh">通过 <code>POST /api/teams</code> 创建团队、依赖任务板与成员消息通信（<code>/messages</code>），Writer 成员默认各自绑定隔离 Git worktree。</span><span class="t-en">Coordinate multi-member task graphs and direct/broadcast messaging with isolated Git worktrees per Writer.</span></p>
+        </div>
+      </div>
+
+      <h2><span class="t-zh">Writer Git worktree 显式审阅交付门槛</span><span class="t-en">Explicit Review Gate for Isolated Writer Changes</span></h2>
+      <p><span class="t-zh">MultiClaw 绝不允许子成员或 Team Writer 静默覆写主工作区代码，所有文件修改遵循四步显式交付链：</span><span class="t-en">Sub-agents and team Writers never mutate the main workspace directly. Every change passes a strict four-step delivery gate:</span></p>
+      <div class="flow-list">
+        <div class="flow-step"><div class="flow-num">01</div><h4><span class="t-zh">独立 Worktree 写入</span><span class="t-en">Isolated Worktree</span></h4><p><span class="t-zh">每个 Writer 在独立 Git worktree 分支中编辑与测试，互不干扰。</span><span class="t-en">Each Writer edits and verifies inside its own isolated Git worktree.</span></p></div>
+        <div class="flow-step"><div class="flow-num">02</div><h4><span class="t-zh">Diff + Digest 绑定</span><span class="t-en">Diff + Digest Check</span></h4><p><span class="t-zh">生成工作区改动 Diff 与基线摘要（<code>/changes</code>），检测文件冲突或基线漂移。</span><span class="t-en">Computes exact diffs and baseline digests to catch conflicts or drift.</span></p></div>
+        <div class="flow-step"><div class="flow-num">03</div><h4><span class="t-zh">用户审阅确认</span><span class="t-en">Explicit Approval</span></h4><p><span class="t-zh">用户在协作面板审阅 Diff 后点击接受（<code>POST /accept</code>）。</span><span class="t-en">Operator inspects the unified diff in the UI and confirms acceptance.</span></p></div>
+        <div class="flow-step"><div class="flow-num">04</div><h4><span class="t-zh">合并应用到主项目</span><span class="t-en">Apply to Main</span></h4><p><span class="t-zh">团队改动走整体校验接受；存在路径重叠或基线变更时安全拒绝。</span><span class="t-en">Team changes apply atomically; overlapping files or base drift are rejected.</span></p></div>
+      </div>
+
+      <div class="callout callout-teal">
+        <div class="callout-title"><span class="t-zh">防递归委派与最小工具授权</span><span class="t-en">No Nested Delegation or Sub-Member MCP</span></div>
+        <p style="margin:0"><span class="t-zh">MCP 服务器只向主运行时开放；子 Agent 与 Team 成员既不能连接外部 MCP，也不可再次递归派生子 Agent，确保工具权限与 Token 消耗可预测。</span><span class="t-en">MCP servers remain exclusive to the primary runtime. Child agents and team members cannot access MCP or recursively spawn helpers.</span></p>
+      </div>
+      <nav class="pager" aria-label="Page pagination"><a href="workflows-plans.html" class="pager-link prev"><span class="pager-dir"><span class="t-zh">← 上一页</span><span class="t-en">← Previous</span></span><span class="pager-label"><span class="t-zh">工作流 · Plan · Trace</span><span class="t-en">Workflows, Plans & Trace</span></span></a><a href="automations.html" class="pager-link next"><span class="pager-dir"><span class="t-zh">下一页 →</span><span class="t-en">Next →</span></span><span class="pager-label"><span class="t-zh">定时任务与通知渠道</span><span class="t-en">Automations & Channels</span></span></a></nav>
+    </main>
+  </div>
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div><span class="t-zh">MultiClaw · Apache License 2.0 · 单机多租户 AI Agent 运行时（开发基线 v0.1.0）</span><span class="t-en">MultiClaw · Apache License 2.0 · Standalone Multi-Tenant AI Agent Runtime (dev baseline v0.1.0)</span></div>
+      <div class="footer-links">
+        <a href="quickstart.html"><span class="t-zh">快速开始</span><span class="t-en">Quickstart</span></a>
+        <a href="api-reference.html"><span class="t-zh">API 全览</span><span class="t-en">API Reference</span></a>
+        <a href="testing-evals.html"><span class="t-zh">测试与 Eval</span><span class="t-en">Testing & Evals</span></a>
+        <a href="https://github.com/jackgogo360/MultiClaw" target="_blank" rel="noopener noreferrer"><span class="t-zh">GitHub 仓库</span><span class="t-en">Repository</span></a>
+      </div>
+    </div>
+  </footer>
+  <div id="image-lightbox" class="lightbox" hidden>
+    <button type="button" id="lightbox-close" class="lightbox-close"><span class="t-zh">关闭 (Esc)</span><span class="t-en">Close (Esc)</span></button>
+    <img id="lightbox-image" alt="" />
+  </div>
+  <script src="assets/js/site.js"></script>
+</body>
+</html>
