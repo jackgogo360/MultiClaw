@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1800" height="1260" viewBox="0 0 1800 1260" role="img" aria-labelledby="architecture-title architecture-description">
   <title id="architecture-title">MultiClaw 分层架构</title>
-  <desc id="architecture-description">单进程、单机、多租户 AI Agent 运行时。五层分别是交互、接口与认证、Agent 编排、工具与治理、持久化与执行。TenantContext 按 tenant、workspace、session、run 逐级收窄作用域。RuntimePool 与 CollaborationService 管理主运行时和独立成员 Run；MCP 只向主运行时开放，成员不可再次委派。状态通过 EventRouter 和 SSE 返回，Run 通过持久化检查点恢复。数据库为 SQLite 或 MySQL。Writer 在独立 Git worktree 写入，经过 Diff 与 digest 审阅确认后才应用到主项目。</desc>
+  <desc id="architecture-description">单进程、单机、多租户 AI Agent 运行时。五层分别是交互层、接口与认证、Agent 编排、工具与治理、持久化与执行。TenantContext 按 tenant、workspace、session、run 逐级收窄作用域。交互层提供 React 19 / assistant-ui 对话、@ / 上下文与模板、计划/规则审批、Trace 回放与 Checkpoint Fork、工作区浏览器与自动化面板。接口层提供 FastAPI、JWT/CSRF、HMAC Webhook、SSE 与 Prometheus /metrics 及 OTLP 导出。编排层包含模型降级与 Prompt Cache、L0 自定义指令与记忆提炼、Durable Plans 与 Cron 触发器、以及主运行时/独立成员 Run。工具与治理层支持内置工具、Skills、Hybrid RAG（中英 BM25 + 向量 RRF）、主运行时 MCP、声明式权限规则、Secret 加密及 Git worktree 隔离写入。持久化与执行层通过 SQLAlchemy/Alembic 支持 SQLite 或 MySQL 8，并运行于 Seatbelt、nsjail 或带域名白名单代理的容器沙箱中。</desc>
   <defs>
     <linearGradient id="canvas" x2="1" y2="1">
       <stop stop-color="#080f22"/>
@@ -96,8 +96,8 @@
       text { font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif; }
       .layer-title { font-size: 28px; font-weight: 650; fill: #f2f6ff; }
       .eyebrow { font-size: 16px; letter-spacing: 1.6px; fill: #a1b7d1; }
-      .node-title { font-size: 25px; font-weight: 600; fill: #eef5ff; }
-      .node-body { font-size: 20px; fill: #b8cbe1; }
+      .node-title { font-size: 24px; font-weight: 600; fill: #eef5ff; }
+      .node-body { font-size: 19px; fill: #b8cbe1; }
       .note { font-size: 18px; fill: #9fb5cd; }
       .node { fill: url(#glass); stroke: #b4d7ff; stroke-opacity: .16; stroke-width: 1.2; }
       .icon { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
@@ -112,7 +112,7 @@
   <path d="M76 80h14m-7-7v14" stroke="#5bdeec" stroke-width="3"/>
   <text x="108" y="104" font-size="62" font-weight="730" fill="#f4f8ff">MultiClaw</text>
   <text x="471" y="101" font-size="31" font-weight="550" fill="#9ebdde">分层架构</text>
-  <text x="78" y="151" font-size="26" fill="#aebfd6">多租户 AI Agent · 可协作，可恢复，可审阅</text>
+  <text x="78" y="151" font-size="26" fill="#aebfd6">多租户 AI Agent · 可协作，可记忆，可恢复，可治理</text>
   <rect x="1403" y="62" width="323" height="53" rx="26" fill="#1a333b" stroke="#59dcc1" stroke-opacity=".55"/>
   <circle cx="1431" cy="88" r="5" fill="#62e3bd"/>
   <text x="1567" y="98" text-anchor="middle" font-size="25" font-weight="600" fill="#a5eddb">单进程 · 单机部署</text>
@@ -154,11 +154,11 @@
     <text x="305" y="262" class="layer-title">交互层</text>
     <text x="305" y="292" class="eyebrow">WEB EXPERIENCE</text>
     <use xlink:href="#chat" x="254" y="302" width="30" height="30" class="icon" color="#78b4ff"/>
-    <g><rect x="526" y="233" width="248" height="82" rx="15" class="node"/><text x="548" y="266" class="node-title" style="font-size:21px">React / assistant-ui</text><text x="548" y="296" class="node-body">Web 交互界面</text></g>
-    <g><rect x="786" y="233" width="248" height="82" rx="15" class="node"/><text x="808" y="266" class="node-title">聊天与会话</text><text x="808" y="296" class="node-body">流式对话 / 历史记录</text></g>
-    <g><rect x="1046" y="233" width="248" height="82" rx="15" class="node"/><text x="1068" y="266" class="node-title">计划与工具审批</text><text x="1068" y="296" class="node-body">人工审核 / 反馈修订</text></g>
-    <g><rect x="1306" y="233" width="248" height="82" rx="15" class="node"/><text x="1328" y="266" class="node-title">协作面板</text><text x="1328" y="296" class="node-body">任务板 / 消息 / Diff</text></g>
-    <text x="526" y="338" class="note">查看进度 · 补充指令 · 取消任务 · 显式审阅交付</text>
+    <g><rect x="526" y="233" width="248" height="82" rx="15" class="node"/><text x="548" y="266" class="node-title" style="font-size:20px">React / assistant-ui</text><text x="548" y="296" class="node-body" style="font-size:18px">设置中心 · 文件 / Diff</text></g>
+    <g><rect x="786" y="233" width="248" height="82" rx="15" class="node"/><text x="808" y="266" class="node-title" style="font-size:21px">@/ 引用与模板</text><text x="808" y="296" class="node-body" style="font-size:18px">模型切换 · 召回溯源</text></g>
+    <g><rect x="1046" y="233" width="248" height="82" rx="15" class="node"/><text x="1068" y="266" class="node-title" style="font-size:20px">计划 · 审批 · Trace</text><text x="1068" y="296" class="node-body" style="font-size:18px">规则保存 / 检查点 Fork</text></g>
+    <g><rect x="1306" y="233" width="248" height="82" rx="15" class="node"/><text x="1328" y="266" class="node-title" style="font-size:21px">协作与自动化</text><text x="1328" y="296" class="node-body" style="font-size:18px">Team · 定时 / Webhook</text></g>
+    <text x="526" y="338" class="note">会话搜索与导出 · 自定义指令与知识库管理 · 补充指令与显式审阅交付</text>
   </g>
   <path d="M425 357v13" class="connector"/>
 
@@ -167,14 +167,14 @@
     <rect x="222" y="376" width="1356" height="150" rx="22" fill="none" stroke="#44d8ee" stroke-opacity=".65" filter="url(#glow)"/>
     <circle cx="264" cy="424" r="20" fill="#205160"/>
     <text x="264" y="431" text-anchor="middle" font-size="20" font-weight="600" fill="#81e5f4">02</text>
-    <text x="305" y="434" class="layer-title">接口与认证</text>
-    <text x="305" y="464" class="eyebrow">API / AUTH</text>
+    <text x="305" y="434" class="layer-title">接口与观测</text>
+    <text x="305" y="464" class="eyebrow">API / AUTH / METRICS</text>
     <use xlink:href="#shield" x="254" y="474" width="30" height="30" class="icon" color="#75deee"/>
-    <g><rect x="526" y="405" width="248" height="82" rx="15" class="node"/><text x="548" y="438" class="node-title">FastAPI</text><text x="548" y="468" class="node-body">HTTP / JSON API</text></g>
-    <g><rect x="786" y="405" width="248" height="82" rx="15" class="node"/><text x="808" y="438" class="node-title">JWT / CSRF</text><text x="808" y="468" class="node-body">身份与变更请求校验</text></g>
-    <g><rect x="1046" y="405" width="248" height="82" rx="15" class="node"/><text x="1068" y="438" class="node-title">会话与 Run API</text><text x="1068" y="468" class="node-body">资源读取 / 状态控制</text></g>
-    <g><rect x="1306" y="405" width="248" height="82" rx="15" class="node"/><text x="1328" y="438" class="node-title">SSE 事件流</text><text x="1328" y="468" class="node-body">进度与审批通知</text></g>
-    <text x="526" y="510" class="note">服务端构造作用域 · 按作用域读取资源与投递事件</text>
+    <g><rect x="526" y="405" width="248" height="82" rx="15" class="node"/><text x="548" y="438" class="node-title" style="font-size:22px">FastAPI API</text><text x="548" y="468" class="node-body" style="font-size:18px">偏好 · 模板 · 记忆与 RAG</text></g>
+    <g><rect x="786" y="405" width="248" height="82" rx="15" class="node"/><text x="808" y="438" class="node-title" style="font-size:20px">JWT / CSRF / HMAC</text><text x="808" y="468" class="node-body" style="font-size:18px">会话与防重放 Webhook</text></g>
+    <g><rect x="1046" y="405" width="248" height="82" rx="15" class="node"/><text x="1068" y="438" class="node-title" style="font-size:21px">Trace · 规则 · 文件</text><text x="1068" y="468" class="node-body" style="font-size:18px">Diff / 规则 / 用量统计</text></g>
+    <g><rect x="1306" y="405" width="248" height="82" rx="15" class="node"/><text x="1328" y="438" class="node-title" style="font-size:21px">SSE 与运维监控</text><text x="1328" y="468" class="node-body" style="font-size:17px">/metrics · OTLP · 进度流</text></g>
+    <text x="526" y="510" class="note">服务端构造作用域 · 敏感字段自动脱敏 · /metrics 限环回或运维 Token 访问</text>
   </g>
   <path d="M425 529v13" class="connector"/>
 
@@ -186,11 +186,11 @@
     <text x="305" y="606" class="layer-title">Agent 编排</text>
     <text x="305" y="636" class="eyebrow">RUNTIME / TEAMS</text>
     <use xlink:href="#flow" x="254" y="646" width="30" height="30" class="icon" color="#ffd192"/>
-    <g><rect x="526" y="577" width="248" height="82" rx="15" class="node"/><text x="548" y="610" class="node-title">RuntimePool</text><text x="548" y="640" class="node-body">模型路由 / 上下文</text></g>
-    <g><rect x="786" y="577" width="248" height="82" rx="15" class="node"/><text x="808" y="610" class="node-title">Durable Plans</text><text x="808" y="640" class="node-body">计划版本 / 依赖执行</text></g>
-    <g><rect x="1046" y="577" width="248" height="82" rx="15" class="node"/><text x="1068" y="610" class="node-title">协作调度</text><text x="1068" y="640" class="node-body" style="font-size:18px">CollaborationService</text></g>
-    <g><rect x="1306" y="577" width="248" height="82" rx="15" class="node"/><text x="1328" y="610" class="node-title">独立成员 Run</text><text x="1328" y="640" class="node-body">子 Agent / Agent Team</text></g>
-    <text x="526" y="682" class="note">独立上下文与权限 · 任务依赖与成员消息 · 成员不开放 MCP 或再次委派</text>
+    <g><rect x="526" y="577" width="248" height="82" rx="15" class="node"/><text x="548" y="610" class="node-title" style="font-size:22px">RuntimePool</text><text x="548" y="640" class="node-body" style="font-size:18px">模型降级 / 提示词缓存</text></g>
+    <g><rect x="786" y="577" width="248" height="82" rx="15" class="node"/><text x="808" y="610" class="node-title" style="font-size:22px">上下文与记忆</text><text x="808" y="640" class="node-body" style="font-size:17px">L0 指令 · 压缩 · 自动提炼</text></g>
+    <g><rect x="1046" y="577" width="248" height="82" rx="15" class="node"/><text x="1068" y="610" class="node-title" style="font-size:21px">Plans &amp; 调度器</text><text x="1068" y="640" class="node-body" style="font-size:17px">DAG 计划 · Cron 幂等触发</text></g>
+    <g><rect x="1306" y="577" width="248" height="82" rx="15" class="node"/><text x="1328" y="610" class="node-title" style="font-size:22px">独立成员 Run</text><text x="1328" y="640" class="node-body" style="font-size:18px">子 Agent / Agent Team</text></g>
+    <text x="526" y="682" class="note">独立上下文与权限 · 成员不开放 MCP 或再次委派 · 内置 6 套件 17 场景 Eval Harness</text>
   </g>
   <path d="M425 701v13" class="connector"/>
 
@@ -200,13 +200,13 @@
     <circle cx="264" cy="768" r="20" fill="#514270"/>
     <text x="264" y="775" text-anchor="middle" font-size="20" font-weight="600" fill="#d5c2ff">04</text>
     <text x="305" y="778" class="layer-title">工具与治理</text>
-    <text x="305" y="808" class="eyebrow">TOOLS / SAFETY</text>
+    <text x="305" y="808" class="eyebrow">TOOLS / RAG / SAFETY</text>
     <use xlink:href="#tool" x="254" y="818" width="30" height="30" class="icon" color="#c4abff"/>
-    <g><rect x="526" y="749" width="248" height="82" rx="15" class="node"/><text x="548" y="782" class="node-title">内置工具 / Skills</text><text x="548" y="812" class="node-body">项目规则 / 工具能力</text></g>
-    <g><rect x="786" y="749" width="248" height="82" rx="15" class="node"/><text x="808" y="782" class="node-title">MCP 集成</text><text x="808" y="812" class="node-body">仅主运行时开放</text></g>
-    <g><rect x="1046" y="749" width="248" height="82" rx="15" class="node"/><text x="1068" y="782" class="node-title">权限与治理</text><text x="1068" y="812" class="node-body">审批 / 审计 / Secret</text></g>
-    <g><rect x="1306" y="749" width="248" height="82" rx="15" class="node"/><text x="1328" y="782" class="node-title">Git worktree</text><text x="1328" y="812" class="node-body">成员 Writer 隔离写入</text></g>
-    <text x="526" y="854" class="note">工具继续受审批与沙箱约束 · 隔离写入不会自动修改主项目</text>
+    <g><rect x="526" y="749" width="248" height="82" rx="15" class="node"/><text x="548" y="782" class="node-title" style="font-size:20px">Tools &amp; Hybrid RAG</text><text x="548" y="812" class="node-body" style="font-size:16px">BM25 + 向量 RRF · 行号引用</text></g>
+    <g><rect x="786" y="749" width="248" height="82" rx="15" class="node"/><text x="808" y="782" class="node-title" style="font-size:22px">Skills / MCP</text><text x="808" y="812" class="node-body" style="font-size:17px">工作区规则 / 主运行时 MCP</text></g>
+    <g><rect x="1046" y="749" width="248" height="82" rx="15" class="node"/><text x="1068" y="782" class="node-title" style="font-size:22px">规则权限与治理</text><text x="1068" y="812" class="node-body" style="font-size:18px">规则引擎 / 审计 / Secret</text></g>
+    <g><rect x="1306" y="749" width="248" height="82" rx="15" class="node"/><text x="1328" y="782" class="node-title" style="font-size:22px">同步与隔离写入</text><text x="1328" y="812" class="node-body" style="font-size:17px">SHA-256 同步 / worktree</text></g>
+    <text x="526" y="854" class="note">不可绕过 .git/.env/外链安全底线 · 富文本解析（PDF/DOCX/HTML/CSV） · 隔离写入不自动合并</text>
   </g>
   <path d="M425 873v13" class="connector"/>
 
@@ -218,33 +218,33 @@
     <text x="305" y="950" class="layer-title">持久化与执行</text>
     <text x="305" y="980" class="eyebrow">STATE / SANDBOX</text>
     <use xlink:href="#database" x="254" y="990" width="30" height="30" class="icon" color="#82ecc7"/>
-    <g><rect x="526" y="921" width="248" height="82" rx="15" class="node"/><text x="548" y="954" class="node-title">SQLAlchemy</text><text x="548" y="984" class="node-body">事务仓储 / Alembic</text></g>
-    <g><rect x="786" y="921" width="248" height="82" rx="15" class="node"/><text x="808" y="954" class="node-title">SQLite 或 MySQL</text><text x="808" y="984" class="node-body">二选一的部署后端</text></g>
-    <g><rect x="1046" y="921" width="248" height="82" rx="15" class="node"/><text x="1068" y="954" class="node-title">持久化状态</text><text x="1068" y="984" class="node-body" style="font-size:18px">Run / 检查点 / 任务与消息</text></g>
-    <g><rect x="1306" y="921" width="248" height="82" rx="15" class="node"/><text x="1328" y="954" class="node-title">原生沙箱</text><text x="1328" y="984" class="node-body">Seatbelt / nsjail</text></g>
-    <text x="526" y="1026" class="note">持久化状态是事实源 · 租户 Secret 加密保存 · 执行环境与作用域隔离</text>
+    <g><rect x="526" y="921" width="248" height="82" rx="15" class="node"/><text x="548" y="954" class="node-title" style="font-size:22px">SQLAlchemy</text><text x="548" y="984" class="node-body" style="font-size:18px">事务仓储 / Alembic 迁移</text></g>
+    <g><rect x="786" y="921" width="248" height="82" rx="15" class="node"/><text x="808" y="954" class="node-title" style="font-size:22px">SQLite 或 MySQL 8</text><text x="808" y="984" class="node-body" style="font-size:18px">二选一单机部署后端</text></g>
+    <g><rect x="1046" y="921" width="248" height="82" rx="15" class="node"/><text x="1068" y="954" class="node-title" style="font-size:22px">全量持久化状态</text><text x="1068" y="984" class="node-body" style="font-size:17px">检查点 / 知识库 / 触发器</text></g>
+    <g><rect x="1306" y="921" width="248" height="82" rx="15" class="node"/><text x="1328" y="954" class="node-title" style="font-size:22px">多后端隔离沙箱</text><text x="1328" y="984" class="node-body" style="font-size:16px">Seatbelt / nsjail / 容器代理</text></g>
+    <text x="526" y="1026" class="note">持久化状态为事实源 · Keyring Envelope 加密 · 容器只读 + SSRF 域名白名单代理</text>
   </g>
 
   <!-- Return path is separate from the conceptual downward call chain. -->
   <g id="event-progress">
     <rect x="1606" y="204" width="152" height="838" rx="22" fill="#102937" stroke="#49d3e3" stroke-opacity=".4"/>
-    <text x="1682" y="249" text-anchor="middle" font-size="23" font-weight="600" fill="#a8e5ec">事件与进度</text>
+    <text x="1682" y="249" text-anchor="middle" font-size="23" font-weight="600" fill="#a8e5ec">事件与通知</text>
     <text x="1682" y="284" text-anchor="middle" font-size="19" fill="#75b9ca">EventRouter</text>
     <path d="M1682 775V342" fill="none" stroke="#55d9ef" stroke-width="3" stroke-dasharray="5 8" marker-end="url(#cyan-arrow)"/>
     <g text-anchor="middle" font-size="21" fill="#b8e6ed">
       <rect x="1623" y="354" width="118" height="46" rx="13" fill="#173e4d" stroke="#4abacb" stroke-opacity=".35"/>
-      <text x="1682" y="385">SSE</text>
+      <text x="1682" y="385">SSE 流</text>
       <rect x="1623" y="452" width="118" height="46" rx="13" fill="#173e4d" stroke="#4abacb" stroke-opacity=".35"/>
-      <text x="1682" y="483">状态通知</text>
+      <text x="1682" y="483">进度重连</text>
       <rect x="1623" y="550" width="118" height="46" rx="13" fill="#173e4d" stroke="#4abacb" stroke-opacity=".35"/>
-      <text x="1682" y="581">进度重连</text>
+      <text x="1682" y="581">召回溯源</text>
       <rect x="1623" y="648" width="118" height="46" rx="13" fill="#173e4d" stroke="#4abacb" stroke-opacity=".35"/>
-      <text x="1682" y="679">事件重放</text>
+      <text x="1682" y="679">渠道推送</text>
     </g>
     <path d="M1656 809h52" stroke="#55d9ef" stroke-opacity=".25"/>
-    <text x="1682" y="861" text-anchor="middle" font-size="23" fill="#e9c995">恢复路径</text>
+    <text x="1682" y="861" text-anchor="middle" font-size="23" fill="#e9c995">恢复与分叉</text>
     <text x="1682" y="901" text-anchor="middle" font-size="20" fill="#c0ad92">检查点校验</text>
-    <text x="1682" y="932" text-anchor="middle" font-size="20" fill="#c0ad92">原 Run 继续</text>
+    <text x="1682" y="932" text-anchor="middle" font-size="20" fill="#c0ad92">继续 / Fork</text>
     <path d="M1662 984a20 20 0 1 1 34 9m0-9v11h-11" fill="none" stroke="#ffc366" stroke-width="2"/>
   </g>
   <path d="M1603 324H1586V277H1580" fill="none" stroke="#55d9ef" stroke-width="2" stroke-dasharray="4 6" marker-end="url(#cyan-arrow)"/>
@@ -271,8 +271,8 @@
   <path d="M78 1225h29" stroke="#8aafd0" stroke-width="2.5"/>
   <text x="121" y="1232" font-size="19" fill="#92a9c3">概念调用链</text>
   <path d="M316 1225h29" stroke="#55d9ef" stroke-width="2.5" stroke-dasharray="4 5"/>
-  <text x="359" y="1232" font-size="19" fill="#92a9c3">事件返回</text>
+  <text x="359" y="1232" font-size="19" fill="#92a9c3">事件 / 渠道返回</text>
   <path d="M529 1225h29" stroke="#ffc366" stroke-width="2.5" stroke-dasharray="4 5"/>
-  <text x="572" y="1232" font-size="19" fill="#92a9c3">检查点恢复</text>
-  <text x="1723" y="1232" text-anchor="end" font-size="20" fill="#adc0d5">作用域贯穿各层 · 高风险操作仍需审批</text>
+  <text x="572" y="1232" font-size="19" fill="#92a9c3">检查点恢复 / Fork</text>
+  <text x="1723" y="1232" text-anchor="end" font-size="20" fill="#adc0d5">作用域贯穿各层 · 声明式权限与安全底线持续生效</text>
 </svg>
