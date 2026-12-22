@@ -319,6 +319,7 @@ async def iterate_message_stream(
     pinned_context: list[tuple[str, str]] | None = None,
     pinned_ref_summaries: list[dict[str, Any]] | None = None,
     pinned_skills: list[str] | None = None,
+    custom_instructions: str | None = None,
 ):
     signature = inspect.signature(handler)
     kwargs = {"context": context}
@@ -346,6 +347,8 @@ async def iterate_message_stream(
         kwargs["pinned_ref_summaries"] = pinned_ref_summaries
     if _accepts_keyword(signature, "pinned_skills") and pinned_skills is not None:
         kwargs["pinned_skills"] = pinned_skills
+    if _accepts_keyword(signature, "custom_instructions") and custom_instructions is not None:
+        kwargs["custom_instructions"] = custom_instructions
     async for item in handler(user_input, **kwargs):
         yield item
 
@@ -444,6 +447,7 @@ async def _chat(
     )
     disabled_mcp_servers = list(prefs.disabled_mcp_servers) if prefs is not None else []
     disabled_skills = list(prefs.disabled_skills) if prefs is not None else []
+    custom_instructions = getattr(prefs, "custom_instructions", None) if prefs is not None else None
 
     from multiclaw.runtime.inference import inference_scope
     with inference_scope(run_context, settings=request.app.state.settings,
@@ -826,6 +830,7 @@ async def _chat(
                                     pinned_context=pinned_context,
                                     pinned_ref_summaries=pinned_ref_summaries,
                                     pinned_skills=pinned_skills,
+                                    custom_instructions=custom_instructions,
                                 ):
                                     await token_queue.put(item)
                             except Exception as exc:

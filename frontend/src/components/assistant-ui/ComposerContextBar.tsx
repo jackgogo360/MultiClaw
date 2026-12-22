@@ -50,6 +50,11 @@ export function ComposerContextBar() {
     composerContextStore.getSnapshot,
     composerContextStore.getSnapshot
   );
+  const prefSnapshot = useSyncExternalStore(
+    preferencesStore.subscribe,
+    preferencesStore.getSnapshot,
+    preferencesStore.getSnapshot
+  );
 
   const [manualMode, setManualMode] = useState<"at" | "slash" | null>(null);
   const [files, setFiles] = useState<WorkspaceFileEntry[]>([]);
@@ -82,20 +87,27 @@ export function ComposerContextBar() {
     void (async () => {
       setLoading(true);
       try {
-        const [wsRes, docRes, capRes] = await Promise.allSettled([
+        const tasks: Promise<unknown>[] = [
           workspaceApi.listFiles("", 3),
           knowledgeApi.listAllDocuments("", 40),
           runtimeApi.capabilities(),
-        ]);
+        ];
+        if (!prefSnapshot.loaded && !prefSnapshot.loading) {
+          tasks.push(preferencesStore.refresh());
+        }
+        const [wsRes, docRes, capRes] = await Promise.allSettled(tasks);
         if (cancelled) return;
         if (wsRes.status === "fulfilled") {
-          setFiles(wsRes.value.entries.filter((e) => e.kind === "file"));
+          const val = wsRes.value as { entries: WorkspaceFileEntry[] };
+          setFiles(val.entries.filter((e) => e.kind === "file"));
         }
         if (docRes.status === "fulfilled") {
-          setDocs(docRes.value.documents);
+          const val = docRes.value as { documents: KnowledgeDocument[] };
+          setDocs(val.documents);
         }
         if (capRes.status === "fulfilled") {
-          setSkills(capRes.value.skills);
+          const val = capRes.value as { skills: { name: string; description: string; enabled: boolean }[] };
+          setSkills(val.skills);
         }
         setLoadedOnce(true);
       } finally {
@@ -105,7 +117,7 @@ export function ComposerContextBar() {
     return () => {
       cancelled = true;
     };
-  }, [activePicker, loadedOnce]);
+  }, [activePicker, loadedOnce, prefSnapshot.loaded, prefSnapshot.loading]);
 
   const suggestions = useMemo<SuggestionItem[]>(() => {
     if (!activePicker) return [];
@@ -119,6 +131,23 @@ export function ComposerContextBar() {
         subtitle: "Switch composer to explicit multi-step planning (plan: ...)",
         insertText: "plan: ",
       });
+      for (const tpl of prefSnapshot.preferences?.prompt_templates ?? []) {
+        if (
+          query &&
+          !tpl.name.toLowerCase().includes(query) &&
+          !tpl.title.toLowerCase().includes(query) &&
+          !tpl.description.toLowerCase().includes(query)
+        ) {
+          continue;
+        }
+        items.push({
+          key: `template:${tpl.id}`,
+          kind: "command",
+          title: `/${tpl.name}`,
+          subtitle: tpl.description || tpl.title || "Insert saved prompt template",
+          insertText: tpl.content,
+        });
+      }
       for (const sk of skills) {
         if (!sk.enabled) continue;
         if (query && !sk.name.toLowerCase().includes(query) && !sk.description.toLowerCase().includes(query)) {
@@ -132,7 +161,7 @@ export function ComposerContextBar() {
           ref: { kind: "skill", ref_id: sk.name, label: `/${sk.name}`, estimated_tokens: 150 },
         });
       }
-      return items.slice(0, 10);
+      return items.slice(0, 15);
     }
 
     for (const file of files) {
@@ -179,15 +208,20 @@ export function ComposerContextBar() {
     }
 
     return items.slice(0, 12);
-  }, [activePicker, files, docs, skills, query]);
+  }, [activePicker, files, docs, skills, prefSnapshot.preferences?.prompt_templates, query]);
 
   const handleSelectSuggestion = (item: SuggestionItem) => {
     if (item.kind === "command") {
       if (item.insertText === "plan: ") {
         preferencesStore.setPlanningMode("always");
       }
-      const stripped = slashMatch ? "" : composerText;
-      aui.composer().setText(`${item.insertText}${stripped}`);
+      const suffix =
+        slashMatch || !composerText
+          ? ""
+          : item.insertText.endsWith(" ") || item.insertText.endsWith("\n")
+            ? composerText
+            : `\n${composerText}`;
+      aui.composer().setText(`${item.insertText}${suffix}`);
       setManualMode(null);
       return;
     }

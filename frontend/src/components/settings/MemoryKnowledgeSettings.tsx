@@ -36,6 +36,7 @@ export function MemoryKnowledgeSettings() {
   const [searchHits, setSearchHits] = useState<KnowledgeSearchHit[] | null>(null);
   const [searchCitations, setSearchCitations] = useState<KnowledgeCitation[]>([]);
   const [inspectedDoc, setInspectedDoc] = useState<{ title: string; chunks: KnowledgeDocumentChunk[] } | null>(null);
+  const [pruneMissing, setPruneMissing] = useState(false);
 
   const loadAll = async (preferredCollectionId?: string) => {
     setLoading(true);
@@ -334,17 +335,39 @@ export function MemoryKnowledgeSettings() {
     setBusy(true);
     setFeedback(null);
     try {
-      const res = await knowledgeApi.indexWorkspace(selectedCollectionId);
+      const res = await knowledgeApi.indexWorkspace(selectedCollectionId, undefined, pruneMissing);
       const docsRes = await knowledgeApi.listDocuments(selectedCollectionId);
       setDocuments(docsRes.documents);
       setFeedback({
         kind: "success",
-        message: `Indexed ${res.indexed_files} local project file(s).`,
+        message: `Synced ${res.indexed_files} file(s): ${res.added} added, ${res.updated} updated, ${res.skipped} unchanged, ${res.pruned} pruned.`,
       });
     } catch (error) {
       setFeedback({
         kind: "danger",
         message: error instanceof Error ? error.message : "Failed to index project files.",
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteDocument = async (documentId: string, title: string) => {
+    if (!selectedCollectionId) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      await knowledgeApi.deleteDocument(documentId);
+      const docsRes = await knowledgeApi.listDocuments(selectedCollectionId);
+      setDocuments(docsRes.documents);
+      if (inspectedDoc?.title === title) {
+        setInspectedDoc(null);
+      }
+      setFeedback({ kind: "success", message: `Deleted document "${title}".` });
+    } catch (error) {
+      setFeedback({
+        kind: "danger",
+        message: error instanceof Error ? error.message : "Failed to delete document.",
       });
     } finally {
       setBusy(false);
@@ -596,6 +619,14 @@ export function MemoryKnowledgeSettings() {
               >
                 Index Project Files
               </button>
+              <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                <input
+                  type="checkbox"
+                  checked={pruneMissing}
+                  onChange={(e) => setPruneMissing(e.target.checked)}
+                />
+                <span>Prune deleted</span>
+              </label>
               <label className="cursor-pointer rounded-lg border border-border px-3 py-1.5 text-xs text-foreground hover:border-accent hover:text-accent">
                 Upload File
                 <input
@@ -666,6 +697,14 @@ export function MemoryKnowledgeSettings() {
                             className="rounded border border-border px-1.5 py-0.5 text-[10px] text-accent hover:border-accent"
                           >
                             Chunks
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteDocument(doc.id, doc.title)}
+                            disabled={busy}
+                            className="rounded border border-red-500/40 px-1.5 py-0.5 text-[10px] text-red-400 hover:bg-red-500/10 disabled:opacity-50"
+                          >
+                            Delete
                           </button>
                         </div>
                       </div>

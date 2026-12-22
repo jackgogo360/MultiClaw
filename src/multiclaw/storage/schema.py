@@ -1069,6 +1069,8 @@ tenant_preferences = Table(
     Column("fallback_models_json", PAYLOAD_TEXT, nullable=False),
     Column("disabled_mcp_servers_json", PAYLOAD_TEXT, nullable=False),
     Column("disabled_skills_json", PAYLOAD_TEXT, nullable=False),
+    Column("custom_instructions", PAYLOAD_TEXT, nullable=True),
+    Column("prompt_templates_json", PAYLOAD_TEXT, nullable=True),
     Column("updated_at", BIGINT, nullable=False),
     CheckConstraint(
         "default_planning_mode IS NULL OR default_planning_mode IN ('auto', 'always', 'never')",

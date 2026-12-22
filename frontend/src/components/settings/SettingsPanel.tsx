@@ -2,6 +2,7 @@ import { useState } from "react";
 import { AuditLogsSettings } from "./AuditLogsSettings";
 import { CapabilitiesSettings } from "./CapabilitiesSettings";
 import { DeletionSettings } from "./DeletionSettings";
+import { InstructionsSettings } from "./InstructionsSettings";
 import { MemoryKnowledgeSettings } from "./MemoryKnowledgeSettings";
 import { ModelSettings } from "./ModelSettings";
 import { PermissionRulesSettings } from "./PermissionRulesSettings";
@@ -11,6 +12,7 @@ import { UsageSettings } from "./UsageSettings";
 type SettingsTab =
   | "secrets"
   | "models"
+  | "instructions"
   | "capabilities"
   | "knowledge"
   | "permissions"
@@ -21,6 +23,7 @@ type SettingsTab =
 const TABS: { id: SettingsTab; label: string }[] = [
   { id: "secrets", label: "Secrets" },
   { id: "models", label: "Models" },
+  { id: "instructions", label: "Instructions" },
   { id: "capabilities", label: "Tools & MCP" },
   { id: "knowledge", label: "Memory & RAG" },
   { id: "permissions", label: "Permissions" },
@@ -49,7 +52,7 @@ export function SettingsPanel({
           <div>
             <h2 className="text-lg font-semibold text-foreground">Settings</h2>
             <p className="text-sm text-muted-foreground">
-              Manage secrets, model routing, capabilities, memory, permissions, audit logs, usage, and account lifecycle.
+              Manage secrets, model routing, instructions, capabilities, memory, permissions, audit logs, usage, and account lifecycle.
             </p>
           </div>
           <button
@@ -79,6 +82,7 @@ export function SettingsPanel({
         <div className="settings-panel__body overflow-y-auto px-5 py-4">
           {tab === "secrets" && <SecretSettings />}
           {tab === "models" && <ModelSettings />}
+          {tab === "instructions" && <InstructionsSettings />}
           {tab === "capabilities" && <CapabilitiesSettings />}
           {tab === "knowledge" && <MemoryKnowledgeSettings />}
           {tab === "permissions" && <PermissionRulesSettings />}

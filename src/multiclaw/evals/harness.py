@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 from dataclasses import asdict, dataclass, field
@@ -396,6 +397,184 @@ async def _eval_secret_redaction(_scenario: dict[str, Any]) -> str:
     return f"redacted={cleaned[:40]}"
 
 
+async def _eval_rag_hybrid_rerank_citations(_scenario: dict[str, Any]) -> str:
+    from alembic import command
+    from multiclaw.cli import alembic_config
+    from multiclaw.storage.engine import Database
+    from multiclaw.config.settings import DatabaseSettings
+    from multiclaw.storage.uow import AuthUnitOfWork, TenantUnitOfWork
+    from multiclaw.tenancy.context import TenantContext
+
+    with TemporaryDirectory() as tmpdir:
+        db_path = Path(tmpdir) / "eval_rag.db"
+        db_url = f"sqlite+aiosqlite:///{db_path}"
+        await asyncio.to_thread(command.upgrade, alembic_config(database_url=db_url), "head")
+        db = Database.create(DatabaseSettings(driver="sqlite", url=db_url))
+        try:
+            async with AuthUnitOfWork(db) as auth_uow:
+                user = await auth_uow.users.create_user_with_default_workspace("eval-rag@example.com")
+                assert user.default_workspace_id is not None
+                ctx = TenantContext(user.id, user.default_workspace_id)
+            async with TenantUnitOfWork(db, ctx) as uow:
+                col = await uow.knowledge.create_collection(name="eval-docs", source_type="text")
+                await uow.knowledge.upsert_document(
+                    collection_id=col.collection_id,
+                    title="Architecture Overview",
+                    source_path="docs/arch.md",
+                    content="Line 1 intro\nLine 2 routing table\nLine 3 hybrid BM25 reranker citation traceability",
+                )
+                await uow.knowledge.upsert_document(
+                    collection_id=col.collection_id,
+                    title="Noise Notes",
+                    source_path="docs/noise.md",
+                    content="Unrelated deployment notes without ranking terms.",
+                )
+                hits = await uow.knowledge.search("hybrid reranker citation traceability", top_k=2)
+                if not hits or hits[0].source_path != "docs/arch.md":
+                    raise AssertionError(f"Expected docs/arch.md rank #1, got {hits!r}")
+                if hits[0].start_line != 1 or (hits[0].end_line or 0) < 3:
+                    raise AssertionError(f"Invalid line span on citation: {hits[0]!r}")
+                if "docs/arch.md:L1-3" not in hits[0].citation_label:
+                    raise AssertionError(f"Unexpected citation label: {hits[0].citation_label!r}")
+        finally:
+            await db.dispose()
+    return "mrr=1.0, citation=docs/arch.md:L1-3"
+
+
+async def _eval_rag_incremental_sync(_scenario: dict[str, Any]) -> str:
+    from alembic import command
+    from multiclaw.cli import alembic_config
+    from multiclaw.storage.engine import Database
+    from multiclaw.config.settings import DatabaseSettings
+    from multiclaw.storage.uow import AuthUnitOfWork, TenantUnitOfWork
+    from multiclaw.tenancy.context import TenantContext
+
+    with TemporaryDirectory() as tmpdir:
+        db_url = f"sqlite+aiosqlite:///{Path(tmpdir) / 'eval_sync.db'}"
+        await asyncio.to_thread(command.upgrade, alembic_config(database_url=db_url), "head")
+        db = Database.create(DatabaseSettings(driver="sqlite", url=db_url))
+        try:
+            async with AuthUnitOfWork(db) as auth_uow:
+                user = await auth_uow.users.create_user_with_default_workspace("eval-sync@example.com")
+                assert user.default_workspace_id is not None
+                ctx = TenantContext(user.id, user.default_workspace_id)
+            async with TenantUnitOfWork(db, ctx) as uow:
+                col = await uow.knowledge.create_collection(name="sync-docs", source_type="workspace")
+                d1 = await uow.knowledge.upsert_document(
+                    collection_id=col.collection_id,
+                    title="a.md",
+                    source_path="a.md",
+                    content="alpha content",
+                )
+                d2 = await uow.knowledge.upsert_document(
+                    collection_id=col.collection_id,
+                    title="a.md",
+                    source_path="a.md",
+                    content="alpha content",
+                )
+                if d1.document_id != d2.document_id or d1.content_sha256 != d2.content_sha256:
+                    raise AssertionError("SHA-256 unchanged document was not preserved idempotently")
+                deleted = await uow.knowledge.delete_document(d1.document_id)
+                if not deleted or await uow.knowledge.get_document(d1.document_id) is not None:
+                    raise AssertionError("delete_document did not remove document")
+        finally:
+            await db.dispose()
+    return "sha256_idempotent=ok, delete_document=ok"
+
+
+async def _eval_memory_conflict_supersede(_scenario: dict[str, Any]) -> str:
+    from alembic import command
+    from multiclaw.cli import alembic_config
+    from multiclaw.config.settings import DatabaseSettings
+    from multiclaw.memory.distiller import distill_and_save_memories
+    from multiclaw.memory.models import MemoryEntry
+    from multiclaw.storage.engine import Database
+    from multiclaw.storage.uow import AuthUnitOfWork, TenantUnitOfWork
+    from multiclaw.tenancy.context import TenantContext
+
+    with TemporaryDirectory() as tmpdir:
+        db_url = f"sqlite+aiosqlite:///{Path(tmpdir) / 'eval_mem.db'}"
+        await asyncio.to_thread(command.upgrade, alembic_config(database_url=db_url), "head")
+        db = Database.create(DatabaseSettings(driver="sqlite", url=db_url))
+        try:
+            async with AuthUnitOfWork(db) as auth_uow:
+                user = await auth_uow.users.create_user_with_default_workspace("eval-mem@example.com")
+                assert user.default_workspace_id is not None
+                ctx = TenantContext(user.id, user.default_workspace_id)
+            async with TenantUnitOfWork(db, ctx) as uow:
+                old_entry = await uow.memory.save(
+                    MemoryEntry(content="Our project database uses MySQL.", type="fact", session_id=None, role="note")
+                )
+                pinned_entry = await uow.memory.save(
+                    MemoryEntry(
+                        content="Always use pytest instead of unittest.",
+                        type="preference",
+                        session_id=None,
+                        role="note",
+                        metadata={"pinned": True},
+                    )
+                )
+                saved = await distill_and_save_memories(
+                    uow,
+                    user_text="We switched database to SQLite instead of MySQL.",
+                )
+                if not saved or saved[0].metadata.get("supersedes") != old_entry.id:
+                    raise AssertionError(f"Expected conflict supersede of {old_entry.id}, got {saved!r}")
+                active_ids = {m.id for m in await uow.memory.list_long_term()}
+                if old_entry.id in active_ids or pinned_entry.id not in active_ids:
+                    raise AssertionError("Superseded retirement or pinned preservation failed")
+        finally:
+            await db.dispose()
+    return "conflict_supersede=ok, pinned_preserved=ok"
+
+
+async def _eval_memory_pin_hit_priority(_scenario: dict[str, Any]) -> str:
+    from alembic import command
+    from multiclaw.cli import alembic_config
+    from multiclaw.config.settings import DatabaseSettings
+    from multiclaw.memory.distiller import distill_and_save_memories
+    from multiclaw.memory.models import MemoryEntry
+    from multiclaw.storage.engine import Database
+    from multiclaw.storage.uow import AuthUnitOfWork, TenantUnitOfWork
+    from multiclaw.tenancy.context import TenantContext
+
+    with TemporaryDirectory() as tmpdir:
+        db_url = f"sqlite+aiosqlite:///{Path(tmpdir) / 'eval_mem_pin.db'}"
+        await asyncio.to_thread(command.upgrade, alembic_config(database_url=db_url), "head")
+        db = Database.create(DatabaseSettings(driver="sqlite", url=db_url))
+        try:
+            async with AuthUnitOfWork(db) as auth_uow:
+                user = await auth_uow.users.create_user_with_default_workspace("eval-pin@example.com")
+                assert user.default_workspace_id is not None
+                ctx = TenantContext(user.id, user.default_workspace_id)
+            async with TenantUnitOfWork(db, ctx) as uow:
+                leaked = await distill_and_save_memories(
+                    uow,
+                    user_text="Remember that my API token is sk-secretvalue123456.",
+                )
+                if leaked:
+                    raise AssertionError("Distiller persisted a secret candidate")
+                unpinned = await uow.memory.save(
+                    MemoryEntry(content="Use ruff for Python formatting.", type="preference", session_id=None, role="note")
+                )
+                pinned = await uow.memory.save(
+                    MemoryEntry(
+                        content="Use ruff for Python linting.",
+                        type="preference",
+                        session_id=None,
+                        role="note",
+                        metadata={"pinned": True},
+                    )
+                )
+                await uow.memory.record_recalls([pinned.id], now_ms=1000)
+                hits = await uow.memory.query("ruff Python", top_k=2)
+                if len(hits) < 2 or hits[0].id != pinned.id or unpinned.id not in {h.id for h in hits}:
+                    raise AssertionError(f"Expected pinned entry prioritized first, got {hits!r}")
+        finally:
+            await db.dispose()
+    return "secret_filtered=ok, pinned_ranked_first=ok"
+
+
 _OFFLINE_HANDLERS = {
     "compaction_budget": _eval_compaction_budget,
     "compaction_tool_group": _eval_compaction_tool_group,
@@ -410,6 +589,10 @@ _OFFLINE_HANDLERS = {
     "path_policy_boundary": _eval_path_policy_boundary,
     "permission_rule_boundaries": _eval_permission_rule_boundaries,
     "secret_redaction": _eval_secret_redaction,
+    "rag_hybrid_rerank_citations": _eval_rag_hybrid_rerank_citations,
+    "rag_incremental_sync": _eval_rag_incremental_sync,
+    "memory_conflict_supersede": _eval_memory_conflict_supersede,
+    "memory_pin_hit_priority": _eval_memory_pin_hit_priority,
 }
 
 

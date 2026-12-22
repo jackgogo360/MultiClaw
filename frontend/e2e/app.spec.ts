@@ -49,6 +49,18 @@ test("authenticated chat, model/planning selection, settings tabs, and plan card
   await settingsDialog.getByRole("button", { name: "Save Model Preferences" }).click();
   await expect(settingsDialog.getByText("Model & routing preferences saved.")).toBeVisible();
 
+  await settingsDialog.getByRole("button", { name: "Instructions", exact: true }).click();
+  await expect(
+    settingsDialog.getByRole("heading", { name: "Custom System Instructions" })
+  ).toBeVisible();
+  await settingsDialog.getByLabel("Custom instructions").fill("Be concise and cite files.");
+  await settingsDialog.getByRole("button", { name: "Save Instructions" }).click();
+  await expect(settingsDialog.getByText("Custom instructions saved.")).toBeVisible();
+  await settingsDialog.getByLabel("Template name").fill("review");
+  await settingsDialog.getByLabel("Template content").fill("Review all modified files carefully.");
+  await settingsDialog.getByRole("button", { name: "Create Template" }).click();
+  await expect(settingsDialog.getByText("Created template /review.")).toBeVisible();
+
   await settingsDialog.getByRole("button", { name: "Tools & MCP" }).click();
   await expect(settingsDialog.getByText("Sandbox Status")).toBeVisible();
 
@@ -111,6 +123,13 @@ test("authenticated chat, model/planning selection, settings tabs, and plan card
   await page.getByRole("button", { name: "@ Add Context" }).click();
   await expect(page.getByRole("listbox", { name: "Context reference suggestions" })).toBeVisible();
   await page.getByRole("button", { name: "Esc" }).click();
+
+  await page.getByRole("button", { name: "/ Commands" }).click();
+  const slashMenu = page.getByRole("listbox", { name: "Slash command suggestions" });
+  await expect(slashMenu).toBeVisible();
+  await slashMenu.getByRole("option", { name: /\/review/ }).click();
+  await expect(composerInput).toHaveValue("Review all modified files carefully.");
+  await composerInput.fill("");
 
   const searchInput = page.getByLabel("Search chats");
   await searchInput.fill("Hello MultiClaw");

@@ -95,6 +95,30 @@
       "suite": "security_boundaries",
       "description": "Redactor scrubs OpenAI keys, webhook secrets, and Bearer tokens.",
       "kind": "secret_redaction"
+    },
+    {
+      "id": "rag-bilingual-rerank-and-citations",
+      "suite": "rag_retrieval",
+      "description": "Hybrid search ranks exact matching document first with valid line-span citation.",
+      "kind": "rag_hybrid_rerank_citations"
+    },
+    {
+      "id": "rag-incremental-sync-and-prune",
+      "suite": "rag_retrieval",
+      "description": "Knowledge upsert deduplicates identical SHA-256 content and deletes removed docs cleanly.",
+      "kind": "rag_incremental_sync"
+    },
+    {
+      "id": "memory-conflict-supersede-and-pin-guard",
+      "suite": "memory_consolidation",
+      "description": "Conflicting preferences supersede unpinned prior memories while preserving pinned entries.",
+      "kind": "memory_conflict_supersede"
+    },
+    {
+      "id": "memory-secret-filtering-and-hit-priority",
+      "suite": "memory_consolidation",
+      "description": "Distiller blocks credential leakage and pinned/recalled memories outrank unpinned hits.",
+      "kind": "memory_pin_hit_priority"
     }
   ]
 }

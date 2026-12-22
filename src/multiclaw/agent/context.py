@@ -16,6 +16,7 @@ class ContextRequest:
     skill_prompts: list[tuple[str, str]] = field(default_factory=list)
     project_instructions: list[tuple[str, str]] = field(default_factory=list)
     pinned_context: list[tuple[str, str]] = field(default_factory=list)
+    custom_instructions: str | None = None
 
 
 def _serialize_recalled_item(entry: MemoryEntry) -> dict[str, object]:
@@ -77,8 +78,17 @@ class ContextBuilder:
             "older month or year unless the user explicitly asks for that older period."
         )
 
+    @staticmethod
+    def _custom_instruction_messages(request: ContextRequest) -> list[dict]:
+        cleaned = (request.custom_instructions or "").strip()
+        if not cleaned:
+            return []
+        return [{"role": "system", "content": f"User custom instructions:\n{cleaned}"}]
+
     async def _build_legacy_result(self, request: ContextRequest) -> ContextBuildResult:
         messages: list[dict] = [{"role": "system", "content": request.system_prompt}]
+        custom_messages = self._custom_instruction_messages(request)
+        messages.extend(custom_messages)
         instruction_messages = self._project_instruction_messages(request)
         messages.extend(instruction_messages)
         anchor_message = self._temporal_anchor_message()
@@ -114,6 +124,7 @@ class ContextBuilder:
                 reserved_response_tokens=0,
                 used_tokens_by_level={
                     "L0": estimate_tokens(request.system_prompt)
+                    + sum(estimate_tokens(message["content"]) for message in custom_messages)
                     + estimate_tokens(anchor_message)
                     + sum(estimate_tokens(message["content"]) for message in instruction_messages)
                     + estimate_tokens(request.user_input),
@@ -129,13 +140,17 @@ class ContextBuilder:
 
     async def _build_progressive_result(self, request: ContextRequest) -> ContextBuildResult:
         messages: list[dict] = [{"role": "system", "content": request.system_prompt}]
+        custom_messages = self._custom_instruction_messages(request)
+        messages.extend(custom_messages)
         instruction_messages = self._project_instruction_messages(request)
         messages.extend(instruction_messages)
         available_tokens = max(request.context_window_limit - self.response_reserve_tokens, 0)
         anchor_message = self._temporal_anchor_message()
 
-        system_tokens = estimate_tokens(request.system_prompt) + sum(
-            estimate_tokens(message["content"]) for message in instruction_messages
+        system_tokens = (
+            estimate_tokens(request.system_prompt)
+            + sum(estimate_tokens(message["content"]) for message in custom_messages)
+            + sum(estimate_tokens(message["content"]) for message in instruction_messages)
         )
         anchor_tokens = estimate_tokens(anchor_message)
         user_tokens = estimate_tokens(request.user_input)

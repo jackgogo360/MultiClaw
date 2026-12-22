@@ -511,12 +511,28 @@ export interface ModelsResponse {
   models: ModelInfo[];
 }
 
+export interface PromptTemplate {
+  id: string;
+  name: string;
+  title: string;
+  content: string;
+  description: string;
+}
+
+export interface WorkspaceRule {
+  path: string;
+  content: string;
+  bytes: number;
+}
+
 export interface UserPreferences {
   default_model: string | null;
   default_planning_mode: PlanningMode | null;
   fallback_models: string[];
   disabled_mcp_servers: string[];
   disabled_skills: string[];
+  custom_instructions?: string | null;
+  prompt_templates?: PromptTemplate[];
   updated_at: number;
 }
 
@@ -526,6 +542,8 @@ export interface PreferencesUpdateInput {
   fallback_models: string[];
   disabled_mcp_servers: string[];
   disabled_skills: string[];
+  custom_instructions?: string | null;
+  prompt_templates?: PromptTemplate[];
 }
 
 export interface SkillCapability {
@@ -595,6 +613,19 @@ export const preferencesApi = {
     request<UserPreferences>("/preferences", {
       method: "PUT",
       body: JSON.stringify(body),
+    }),
+};
+
+export const promptTemplatesApi = {
+  list: () => request<{ prompt_templates: PromptTemplate[] }>("/prompt-templates"),
+  create: (body: { id?: string; name: string; title?: string; content: string; description?: string }) =>
+    request<PromptTemplate>("/prompt-templates", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  del: (templateId: string) =>
+    request<{ deleted: boolean; id: string }>(`/prompt-templates/${encodeURIComponent(templateId)}`, {
+      method: "DELETE",
     }),
 };
 
@@ -764,11 +795,25 @@ export const knowledgeApi = {
       { method: "POST", body: form }
     );
   },
-  indexWorkspace: (collectionId: string, globs?: string[]) =>
-    request<{ indexed_files: number; documents: KnowledgeDocument[] }>(
-      `/knowledge/collections/${encodeURIComponent(collectionId)}/index-workspace`,
-      { method: "POST", body: JSON.stringify(globs ? { globs } : {}) }
-    ),
+  deleteDocument: (documentId: string) =>
+    request<{ deleted: boolean; id: string }>(`/knowledge/documents/${encodeURIComponent(documentId)}`, {
+      method: "DELETE",
+    }),
+  indexWorkspace: (collectionId: string, globs?: string[], pruneMissing = false) =>
+    request<{
+      indexed_files: number;
+      added: number;
+      updated: number;
+      skipped: number;
+      pruned: number;
+      documents: KnowledgeDocument[];
+    }>(`/knowledge/collections/${encodeURIComponent(collectionId)}/index-workspace`, {
+      method: "POST",
+      body: JSON.stringify({
+        ...(globs ? { globs } : {}),
+        prune_missing: pruneMissing,
+      }),
+    }),
   search: (body: { query: string; collection_id?: string; top_k?: number }) =>
     request<{ hits: KnowledgeSearchHit[]; citations: KnowledgeCitation[] }>("/knowledge/search", {
       method: "POST",
@@ -823,6 +868,7 @@ export const workspaceApi = {
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
     return request<WorkspaceDiffResponse>(`/workspace/diff${suffix}`);
   },
+  listRules: () => request<{ rules: WorkspaceRule[] }>("/workspace/rules"),
 };
 
 export interface AuditLogEntry {

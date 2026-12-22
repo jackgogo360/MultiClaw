@@ -161,9 +161,10 @@ mock 邮件模式只跳过 provider 调用，不返回验证码，因此适合�
 | `GET /api/knowledge/collections/{collection_id}/documents` | 无 | 列出集合内已索引文档 |
 | `GET /api/knowledge/documents?q=...` | 无 | 跨集合检索当前工作区已索引文档列表 |
 | `GET /api/knowledge/documents/{document_id}/chunks` | 无 | 读取指定文档的切片与起止行号信息 |
+| `DELETE /api/knowledge/documents/{document_id}` | CSRF | 删除单个知识库文档并级联清理其切片与向量索引 |
 | `POST /api/knowledge/collections/{collection_id}/documents` | CSRF | 写入并切片文档（按内容 SHA-256 去重；若配置 embedding 则同时生成向量） |
 | `POST /api/knowledge/collections/{collection_id}/upload` | CSRF | 上传并解析富文本文档（PDF、DOCX、HTML、CSV/TSV、JSON、Markdown、文本与代码） |
-| `POST /api/knowledge/collections/{collection_id}/index-workspace` | CSRF | 按 glob 索引当前工作区支持格式的文档与代码（强制跳过 `.git`、`.env*` 与工作区外符号链接） |
+| `POST /api/knowledge/collections/{collection_id}/index-workspace` | CSRF | 按 glob 增量同步工作区文档与代码（SHA-256 未变更跳过，可选 `prune_missing` 清理已删除文件；返回 `added`/`updated`/`skipped`/`pruned`） |
 | `POST /api/knowledge/search` | CSRF | 混合检索（中英文分词 BM25 + 余弦向量 RRF 融合 + 二阶段重排与行号引用溯源 `citations`） |
 
 ## 工作区文件浏览、Diff 与审计日志
@@ -173,6 +174,7 @@ mock 邮件模式只跳过 provider 调用，不返回验证码，因此适合�
 | `GET /api/workspace/files` | 无 | 只读列出当前工作区文件树（强制过滤 `.git`、`.env*` 及工作区外符号链接） |
 | `GET /api/workspace/file?path=...&start_line=...&end_line=...` | 无 | 只读预览工作区文本文件内容与可选行范围（限制在当前工作区内并经敏感信息脱敏；拒绝二进制文件） |
 | `GET /api/workspace/diff?path=...` | 无 | 只读返回当前工作区 Git 分支、变更文件与脱敏后的 Unified Diff（强制跳过 `.git` 与 `.env*`） |
+| `GET /api/workspace/rules` | 无 | 只读返回当前工作区自动加载的 `AGENTS.md` / `CLAUDE.md` 项目规则文件（经脱敏与工作区边界校验） |
 | `GET /api/audit-logs?event_type=...&limit=...` | 无 | 列出当前作用域最近脱敏审计日志 |
 
 ## 协作接口
@@ -215,8 +217,10 @@ API 从不返回 plaintext。keyring 不可用时写入/测试返回 `503`；不
 | 方法与路径 | 额外要求 | 语义 |
 |---|---|---|
 | `GET /api/models` | 无 | 返回模型目录（含 `provider`、`capability_tags`、`available`、`is_default`）及当前生效默认模型 |
-| `GET /api/preferences` | 无 | 返回当前租户工作区偏好（`default_model`、`default_planning_mode`、`fallback_models`、`disabled_mcp_servers`、`disabled_skills`） |
-| `PUT /api/preferences` | CSRF | 更新上述偏好；未知 `default_model` 或 `fallback_models` 返回 `422` |
+| `GET /api/preferences` | 无 | 返回当前租户工作区偏好（`default_model`、`default_planning_mode`、`fallback_models`、`disabled_mcp_servers`、`disabled_skills`、`custom_instructions`、`prompt_templates`） |
+| `PUT /api/preferences` | CSRF | 更新上述偏好（部分提交保留未传入字段）；未知 `default_model` 或 `fallback_models` 返回 `422` |
+| `GET /api/prompt-templates` · `POST /api/prompt-templates` | 会话（POST 带 CSRF） | 列出或保存工作区自定义 `/slash` Prompt 模板（按名称去重、最多 30 个、自动脱敏） |
+| `DELETE /api/prompt-templates/{template_id}` | CSRF | 删除指定 Prompt 模板 |
 | `GET /api/runtime/capabilities` | 无 | 返回 Skills 列表、MCP 服务器状态与启用状态，以及脱敏沙箱 readiness 摘要 |
 | `GET /api/usage/summary` | 无 | 返回今日配额占用、累计 run/Token/估算费用、`cache_read_tokens`、`cache_write_tokens`、`cache_hit_rate` 及 `by_model` 分模型统计 |
 

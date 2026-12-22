@@ -328,6 +328,35 @@ class KnowledgeRepository:
         )
         return int(result.rowcount or 0) == 1
 
+    async def delete_document(self, document_id: str) -> bool:
+        existing = await self.get_document(document_id)
+        if existing is None:
+            return False
+        await self._conn.execute(
+            delete(knowledge_chunks).where(
+                knowledge_chunks.c.tenant_id == self._context.tenant_id,
+                knowledge_chunks.c.workspace_id == self._context.workspace_id,
+                knowledge_chunks.c.document_id == document_id,
+            )
+        )
+        result = await self._conn.execute(
+            delete(knowledge_documents).where(
+                knowledge_documents.c.tenant_id == self._context.tenant_id,
+                knowledge_documents.c.workspace_id == self._context.workspace_id,
+                knowledge_documents.c.document_id == document_id,
+            )
+        )
+        await self._conn.execute(
+            update(knowledge_collections)
+            .where(
+                knowledge_collections.c.tenant_id == self._context.tenant_id,
+                knowledge_collections.c.workspace_id == self._context.workspace_id,
+                knowledge_collections.c.collection_id == existing.collection_id,
+            )
+            .values(updated_at=self._dialect.db_now_ms())
+        )
+        return int(result.rowcount or 0) == 1
+
     async def list_documents(self, collection_id: str) -> list[KnowledgeDocumentRecord]:
         rows = (
             await self._conn.execute(
