@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-lang="zh">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>测试与 Eval 评测 — MultiClaw</title>
+  <meta name="description" content="MultiClaw 后端 SQLite/MySQL 8 测试矩阵、Playwright E2E 与 6 套件 17 场景 Agent Eval Harness。" />
+  <link rel="icon" href="assets/img/multiclaw.png" type="image/png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="assets/css/site.css" />
+  <script>
+    (function(){
+      var p = new URLSearchParams(window.location.search).get("lang");
+      var s = null;
+      try { s = localStorage.getItem("multiclaw_lang"); } catch (e) {}
+      var l = (p === "zh" || p === "en") ? p : ((s === "zh" || s === "en") ? s : "zh");
+      document.documentElement.dataset.lang = l;
+      document.documentElement.lang = l === "en" ? "en" : "zh-CN";
+    })();
+  </script>
+</head>
+<body data-title-zh="测试与 Eval 评测 — MultiClaw" data-title-en="Testing &amp; Evals — MultiClaw" data-desc-zh="MultiClaw 后端 SQLite/MySQL 8 测试矩阵、Playwright E2E 与 6 套件 17 场景 Agent Eval Harness。" data-desc-en="Backend SQLite/MySQL 8 test matrix, Playwright E2E, and 6-suite 17-scenario Agent Eval Harness.">
+  <header class="site-header">
+    <div class="header-inner">
+      <div style="display:flex;align-items:center;gap:12px;">
+        <a href="index.html" class="brand">
+          <img src="assets/img/multiclaw.png" alt="MultiClaw logo" width="32" height="32" />
+          <span>MultiClaw</span>
+          <span class="brand-version">v0.1.0-dev</span>
+        </a>
+      </div>
+      <nav class="top-nav" aria-label="Primary navigation">
+        <a href="index.html"><span class="t-zh">概览</span><span class="t-en">Overview</span></a><a href="architecture.html"><span class="t-zh">架构</span><span class="t-en">Architecture</span></a><a href="memory-rag.html"><span class="t-zh">RAG 记忆</span><span class="t-en">Memory & RAG</span></a><a href="security-sandbox.html"><span class="t-zh">安全沙箱</span><span class="t-en">Security</span></a><a href="api-reference.html"><span class="t-zh">API</span><span class="t-en">API</span></a><a href="quickstart.html"><span class="t-zh">快速开始</span><span class="t-en">Quickstart</span></a>
+      </nav>
+      <div class="header-actions">
+        <div class="lang-switch" role="group" aria-label="Language switcher">
+          <button type="button" class="lang-btn" data-set-lang="zh" aria-pressed="true">中文</button>
+          <button type="button" class="lang-btn" data-set-lang="en" aria-pressed="false">EN</button>
+        </div>
+        <a class="gh-link" href="https://github.com/jackgogo360/MultiClaw" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <button type="button" id="mobile-menu-btn" class="mobile-menu-btn" aria-expanded="false" aria-controls="docs-sidebar"><span class="t-zh">导航</span><span class="t-en">Menu</span></button>
+      </div>
+    </div>
+  </header>
+  <div class="docs-shell">
+    <aside id="docs-sidebar" class="sidebar" aria-label="Documentation navigation"><div class="sidebar-group"><div class="sidebar-title"><span class="t-zh">核心平台</span><span class="t-en">Core Platform</span></div><ul class="sidebar-links"><li><a href="index.html"><span class="t-zh">概览首页</span><span class="t-en">Overview</span></a></li><li><a href="architecture.html"><span class="t-zh">五层分层架构</span><span class="t-en">Architecture</span></a></li><li><a href="quickstart.html"><span class="t-zh">快速开始与部署</span><span class="t-en">Quickstart & Deploy</span></a></li></ul></div><div class="sidebar-group"><div class="sidebar-title"><span class="t-zh">运行时与智能</span><span class="t-en">Runtime & Intelligence</span></div><ul class="sidebar-links"><li><a href="models-context.html"><span class="t-zh">模型路由与上下文</span><span class="t-en">Models & Context</span></a></li><li><a href="memory-rag.html"><span class="t-zh">记忆与 Hybrid RAG</span><span class="t-en">Memory & Hybrid RAG</span></a></li><li><a href="workflows-plans.html"><span class="t-zh">工作流 · Plan · Trace</span><span class="t-en">Workflows, Plans & Trace</span></a></li><li><a href="collaboration.html"><span class="t-zh">子 Agent 与 Team</span><span class="t-en">Sub-Agents & Teams</span></a></li></ul></div><div class="sidebar-group"><div class="sidebar-title"><span class="t-zh">集成、界面与安全</span><span class="t-en">Integration, UI & Security</span></div><ul class="sidebar-links"><li><a href="automations.html"><span class="t-zh">定时任务与通知渠道</span><span class="t-en">Automations & Channels</span></a></li><li><a href="web-console.html"><span class="t-zh">Web 工作台与交互</span><span class="t-en">Web Console</span></a></li><li><a href="security-sandbox.html"><span class="t-zh">安全治理与沙箱</span><span class="t-en">Security & Sandbox</span></a></li></ul></div><div class="sidebar-group"><div class="sidebar-title"><span class="t-zh">参考与质量门禁</span><span class="t-en">Reference & Quality</span></div><ul class="sidebar-links"><li><a href="api-reference.html"><span class="t-zh">HTTP & SSE 接口全览</span><span class="t-en">API Reference</span></a></li><li><a href="testing-evals.html" class="active"><span class="t-zh">测试与 Eval 评测</span><span class="t-en">Testing & Evals</span></a></li></ul></div></aside>
+    <main class="article-panel">
+      <div class="breadcrumb">
+        <a href="index.html"><span class="t-zh">首页</span><span class="t-en">Home</span></a>
+        <span>/</span>
+        <span><span class="t-zh">参考与质量门禁</span><span class="t-en">Reference & Quality</span></span>
+      </div>
+      <h1><span class="t-zh">测试矩阵与 Eval 评测体系</span><span class="t-en">Testing Matrix & Agent Eval Harness</span></h1>
+      <p class="article-lead"><span class="t-zh">覆盖数据库双后端、静态安全门禁、前端浏览器交互与确定性 Agent 行为评测的完整验证体系。</span><span class="t-en">End-to-end quality gates across SQLite/MySQL 8, documentation checks, Playwright E2E, and deterministic agent evals.</span></p>
+      
+      <h2><span class="t-zh">多维度质量门禁体系</span><span class="t-en">Multi-Gate Quality Verification</span></h2>
+      <p><span class="t-zh">仓库在 CI 与本地验证中坚持真实边界测试，不通过放宽断言或隐藏 skip 掩盖回归问题：</span><span class="t-en">CI and local workflows enforce strict verification across backend databases, docs, frontend E2E, and agent evals:</span></p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th><span class="t-zh">检查门禁</span><span class="t-en">Gate</span></th><th><span class="t-zh">命令</span><span class="t-en">Command</span></th><th><span class="t-zh">验证内容</span><span class="t-en">Coverage</span></th></tr></thead>
+          <tbody>
+            <tr><td><span class="t-zh">后端全量套件</span><span class="t-en">Backend Suite</span></td><td><code>uv run pytest -q</code></td><td><span class="t-zh">1,850+ 用例覆盖 SQLite 默认分支与多租户安全不变量（支持 MySQL 8.0.36 矩阵）</span><span class="t-en">1,850+ tests across SQLite and tenant invariants (plus Oracle MySQL 8.0.36 CI matrix)</span></td></tr>
+            <tr><td><span class="t-zh">数据库迁移门禁</span><span class="t-en">Migration Parity</span></td><td><code>uv run pytest tests/test_migrations.py -q</code></td><td><span class="t-zh">验证 7 个 Alembic 版本升降级及 ORM metadata 零差异</span><span class="t-en">Verifies all 7 Alembic revisions and zero metadata drift</span></td></tr>
+            <tr><td><span class="t-zh">文档与链接门禁</span><span class="t-en">Documentation Check</span></td><td><code>uv run python scripts/check_docs.py</code></td><td><span class="t-zh">校验正式文档链接、锚点、环境变量命名与凭据扫描</span><span class="t-en">Checks markdown links, anchors, env naming & secret hygiene</span></td></tr>
+            <tr><td><span class="t-zh">前端构建与 E2E</span><span class="t-en">Frontend & Playwright E2E</span></td><td><code>npm run lint &amp;&amp; npm run build &amp;&amp; npm run test:e2e</code></td><td><span class="t-zh">ESLint、TypeScript 构建 static/ 及真实浏览器端到端链路</span><span class="t-en">ESLint, Vite/TS bundle build, and Chromium Playwright E2E flow</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2><span class="t-zh">Agent 离线/在线评测基准（Eval Harness）</span><span class="t-en">Agent Eval Harness (6 Suites, 17 Scenarios)</span></h2>
+      <p><span class="t-zh">内置确定性离线评测集（零 API 成本、毫秒至秒级跑完）并支持连接真实兼容 OpenAI 模型端点跑在线对比报告：</span><span class="t-en">Built-in deterministic offline evals execute with zero API cost alongside an optional online mode against real OpenAI-compatible endpoints:</span></p>
+      <pre><code>uv run python scripts/run_evals.py --mode offline --output eval-report.json</code></pre>
+      <div class="info-grid">
+        <div class="info-card"><h3>compaction_retention (3)</h3><p><span class="t-zh">长对话压缩关键事实保留、工具调用原子性以及摘要降级防溢出。</span><span class="t-en">Retains pinned context, tool pairs atomically, and overflow guards.</span></p></div>
+        <div class="info-card"><h3>tool_recovery (3)</h3><p><span class="t-zh">死循环重复调用反思终止、多样调用重置计数及 SSRF 地址拦截。</span><span class="t-en">Detects repeat loops, resets on diverse tools, and blocks SSRF.</span></p></div>
+        <div class="info-card"><h3>planner_dag (4)</h3><p><span class="t-zh">DAG 拓扑合法性、环检测、深度/步数上限与凭据防泄漏校验。</span><span class="t-en">Validates DAG topology, cycles, step/depth bounds, and credentials.</span></p></div>
+        <div class="info-card"><h3>security_boundaries (3)</h3><p><span class="t-zh">路径逃逸与 .env 底线保护、规则优先级及日志 Secret 脱敏。</span><span class="t-en">Enforces path/.env floors, rule precedence, and log redaction.</span></p></div>
+        <div class="info-card"><h3>rag_retrieval (2)</h3><p><span class="t-zh">中英文混合检索重排/行号引用精确度与 SHA-256 增量同步/清理。</span><span class="t-en">Tests bilingual BM25/RRF citation precision and SHA-256 incremental sync.</span></p></div>
+        <div class="info-card"><h3>memory_consolidation (2)</h3><p><span class="t-zh">长期记忆冲突替代、pinned 保护、秘密过滤及固定记忆优先排序。</span><span class="t-en">Tests supersede logic, pin guards, secret filtering, and pinned ranking.</span></p></div>
+      </div>
+      <nav class="pager" aria-label="Page pagination"><a href="api-reference.html" class="pager-link prev"><span class="pager-dir"><span class="t-zh">← 上一页</span><span class="t-en">← Previous</span></span><span class="pager-label"><span class="t-zh">HTTP & SSE 接口全览</span><span class="t-en">API Reference</span></span></a><div></div></nav>
+    </main>
+  </div>
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div><span class="t-zh">MultiClaw · Apache License 2.0 · 单机多租户 AI Agent 运行时（开发基线 v0.1.0）</span><span class="t-en">MultiClaw · Apache License 2.0 · Standalone Multi-Tenant AI Agent Runtime (dev baseline v0.1.0)</span></div>
+      <div class="footer-links">
+        <a href="quickstart.html"><span class="t-zh">快速开始</span><span class="t-en">Quickstart</span></a>
+        <a href="api-reference.html"><span class="t-zh">API 全览</span><span class="t-en">API Reference</span></a>
+        <a href="testing-evals.html"><span class="t-zh">测试与 Eval</span><span class="t-en">Testing & Evals</span></a>
+        <a href="https://github.com/jackgogo360/MultiClaw" target="_blank" rel="noopener noreferrer"><span class="t-zh">GitHub 仓库</span><span class="t-en">Repository</span></a>
+      </div>
+    </div>
+  </footer>
+  <div id="image-lightbox" class="lightbox" hidden>
+    <button type="button" id="lightbox-close" class="lightbox-close"><span class="t-zh">关闭 (Esc)</span><span class="t-en">Close (Esc)</span></button>
+    <img id="lightbox-image" alt="" />
+  </div>
+  <script src="assets/js/site.js"></script>
+</body>
+</html>

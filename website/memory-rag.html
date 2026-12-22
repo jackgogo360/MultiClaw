@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-lang="zh">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>记忆与 Hybrid RAG — MultiClaw</title>
+  <meta name="description" content="MultiClaw 自动长期记忆提炼、冲突消解、富文本文档解析、工作区增量同步与 Hybrid RAG 混合检索。" />
+  <link rel="icon" href="assets/img/multiclaw.png" type="image/png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="assets/css/site.css" />
+  <script>
+    (function(){
+      var p = new URLSearchParams(window.location.search).get("lang");
+      var s = null;
+      try { s = localStorage.getItem("multiclaw_lang"); } catch (e) {}
+      var l = (p === "zh" || p === "en") ? p : ((s === "zh" || s === "en") ? s : "zh");
+      document.documentElement.dataset.lang = l;
+      document.documentElement.lang = l === "en" ? "en" : "zh-CN";
+    })();
+  </script>
+</head>
+<body data-title-zh="记忆与 Hybrid RAG — MultiClaw" data-title-en="Memory &amp; Hybrid RAG — MultiClaw" data-desc-zh="MultiClaw 自动长期记忆提炼、冲突消解、富文本文档解析、工作区增量同步与 Hybrid RAG 混合检索。" data-desc-en="Automatic memory distillation, conflict resolution, rich document parsing, incremental KB sync, and Hybrid RAG.">
+  <header class="site-header">
+    <div class="header-inner">
+      <div style="display:flex;align-items:center;gap:12px;">
+        <a href="index.html" class="brand">
+          <img src="assets/img/multiclaw.png" alt="MultiClaw logo" width="32" height="32" />
+          <span>MultiClaw</span>
+          <span class="brand-version">v0.1.0-dev</span>
+        </a>
+      </div>
+      <nav class="top-nav" aria-label="Primary navigation">
+        <a href="index.html"><span class="t-zh">概览</span><span class="t-en">Overview</span></a><a href="architecture.html"><span class="t-zh">架构</span><span class="t-en">Architecture</span></a><a href="memory-rag.html" class="active"><span class="t-zh">RAG 记忆</span><span class="t-en">Memory & RAG</span></a><a href="security-sandbox.html"><span class="t-zh">安全沙箱</span><span class="t-en">Security</span></a><a href="api-reference.html"><span class="t-zh">API</span><span class="t-en">API</span></a><a href="quickstart.html"><span class="t-zh">快速开始</span><span class="t-en">Quickstart</span></a>
+      </nav>
+      <div class="header-actions">
+        <div class="lang-switch" role="group" aria-label="Language switcher">
+          <button type="button" class="lang-btn" data-set-lang="zh" aria-pressed="true">中文</button>
+          <button type="button" class="lang-btn" data-set-lang="en" aria-pressed="false">EN</button>
+        </div>
+        <a class="gh-link" href="https://github.com/jackgogo360/MultiClaw" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <button type="button" id="mobile-menu-btn" class="mobile-menu-btn" aria-expanded="false" aria-controls="docs-sidebar"><span class="t-zh">导航</span><span class="t-en">Menu</span></button>
+      </div>
+    </div>
+  </header>
+  <div class="docs-shell">
+    <aside id="docs-sidebar" class="sidebar" aria-label="Documentation navigation"><div class="sidebar-group"><div class="sidebar-title"><span class="t-zh">核心平台</span><span class="t-en">Core Platform</span></div><ul class="sidebar-links"><li><a href="index.html"><span class="t-zh">概览首页</span><span class="t-en">Overview</span></a></li><li><a href="architecture.html"><span class="t-zh">五层分层架构</span><span class="t-en">Architecture</span></a></li><li><a href="quickstart.html"><span class="t-zh">快速开始与部署</span><span class="t-en">Quickstart & Deploy</span></a></li></ul></div><div class="sidebar-group"><div class="sidebar-title"><span class="t-zh">运行时与智能</span><span class="t-en">Runtime & Intelligence</span></div><ul class="sidebar-links"><li><a href="models-context.html"><span class="t-zh">模型路由与上下文</span><span class="t-en">Models & Context</span></a></li><li><a href="memory-rag.html" class="active"><span class="t-zh">记忆与 Hybrid RAG</span><span class="t-en">Memory & Hybrid RAG</span></a></li><li><a href="workflows-plans.html"><span class="t-zh">工作流 · Plan · Trace</span><span class="t-en">Workflows, Plans & Trace</span></a></li><li><a href="collaboration.html"><span class="t-zh">子 Agent 与 Team</span><span class="t-en">Sub-Agents & Teams</span></a></li></ul></div><div class="sidebar-group"><div class="sidebar-title"><span class="t-zh">集成、界面与安全</span><span class="t-en">Integration, UI & Security</span></div><ul class="sidebar-links"><li><a href="automations.html"><span class="t-zh">定时任务与通知渠道</span><span class="t-en">Automations & Channels</span></a></li><li><a href="web-console.html"><span class="t-zh">Web 工作台与交互</span><span class="t-en">Web Console</span></a></li><li><a href="security-sandbox.html"><span class="t-zh">安全治理与沙箱</span><span class="t-en">Security & Sandbox</span></a></li></ul></div><div class="sidebar-group"><div class="sidebar-title"><span class="t-zh">参考与质量门禁</span><span class="t-en">Reference & Quality</span></div><ul class="sidebar-links"><li><a href="api-reference.html"><span class="t-zh">HTTP & SSE 接口全览</span><span class="t-en">API Reference</span></a></li><li><a href="testing-evals.html"><span class="t-zh">测试与 Eval 评测</span><span class="t-en">Testing & Evals</span></a></li></ul></div></aside>
+    <main class="article-panel">
+      <div class="breadcrumb">
+        <a href="index.html"><span class="t-zh">首页</span><span class="t-en">Home</span></a>
+        <span>/</span>
+        <span><span class="t-zh">运行时与智能</span><span class="t-en">Runtime & Intelligence</span></span>
+      </div>
+      <h1><span class="t-zh">长期记忆与 Hybrid RAG 知识库</span><span class="t-en">Long-Term Memory & Hybrid RAG</span></h1>
+      <p class="article-lead"><span class="t-zh">兼具记忆自动提炼消解与可验证行号溯源的双路混合知识检索架构。</span><span class="t-en">Combine self-maintaining long-term memory with incremental workspace indexing and line-cited Hybrid RAG.</span></p>
+      
+      <h2><span class="t-zh">长期记忆自动提炼与冲突消解</span><span class="t-en">Automatic Memory Distillation & Conflict Resolution</span></h2>
+      <p><span class="t-zh">通过 <code>POST /api/memories/distill</code>（或设置中心点击 <em>Distill Current Chat</em>），系统从对话或文本中抽取事实、偏好与约束，并可叠加可选 LLM 语义合并：</span><span class="t-en">Via POST /api/memories/distill or the settings UI, MultiClaw extracts durable facts, preferences, and constraints with deterministic heuristics plus optional LLM semantic consolidation:</span></p>
+      <ul>
+        <li><span class="t-zh"><strong>冲突替代（Supersede）</strong>：识别例如架构/数据库切换表达，将过时非固定记忆标记淘汰，保留最新事实；同时保护已 <code>pinned</code> 条目不被误覆盖。</span><span class="t-en"><strong>Conflict Supersede &amp; Pin Guard</strong>: detects preference switches, replaces stale unpinned facts, and protects pinned memories.</span></li>
+        <li><span class="t-zh"><strong>敏感信息过滤</strong>：写入前强制运行 <code>redact()</code> 并拦截高危凭据模式，避免 API Key 落入长期记忆库。</span><span class="t-en"><strong>Secret Filtering</strong>: runs redaction and credential filters before persistence so keys never leak into long-term memory.</span></li>
+        <li><span class="t-zh"><strong>固定记忆优先召回</strong>：<code>pinned=true</code> 的记忆在相关性排序与上下文预算裁剪中获得优先权。</span><span class="t-en"><strong>Pinned Priority</strong>: pinned entries rank first during recall and receive priority in context token budgets.</span></li>
+      </ul>
+
+      <h2><span class="t-zh">富文本文档解析与 SHA-256 增量同步</span><span class="t-en">Rich Parsing & SHA-256 Incremental Workspace Sync</span></h2>
+      <p><span class="t-zh">知识库底层由 <code>knowledge_collections</code>、<code>knowledge_documents</code> 与 <code>knowledge_chunks</code> 三张租户隔离表支撑：</span><span class="t-en">Knowledge bases persist collections, documents, and line-indexed chunks in tenant-scoped tables:</span></p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th><span class="t-zh">能力</span><span class="t-en">Capability</span></th><th><span class="t-zh">支持格式 / 机制</span><span class="t-en">Formats / Mechanism</span></th><th><span class="t-zh">安全与幂等性</span><span class="t-en">Safety & Idempotency</span></th></tr></thead>
+          <tbody>
+            <tr><td><span class="t-zh">富文本上传解析</span><span class="t-en">Rich File Upload</span></td><td><code>.pdf</code>, <code>.docx</code>, <code>.html</code>, <code>.csv</code>, <code>.tsv</code>, <code>.json</code>, <code>.md</code>, <span class="t-zh">代码/文本</span><span class="t-en">code/text</span></td><td><span class="t-zh">单文件大小与后缀白名单校验，提取结构与起止行号</span><span class="t-en">Validated extensions/sizes with structural line-span chunking</span></td></tr>
+            <tr><td><span class="t-zh">工作区增量同步</span><span class="t-en">Incremental Sync</span></td><td><code>POST .../index-workspace</code>（<code>globs</code>, <code>prune_missing</code>）</td><td><span class="t-zh">计算 SHA-256 跳过未变更文件；按 glob 范围精准清理已删文件</span><span class="t-en">Skips unchanged files via SHA-256; prunes only matched missing files</span></td></tr>
+            <tr><td><span class="t-zh">单文档删除</span><span class="t-en">Single Doc Delete</span></td><td><code>DELETE /api/knowledge/documents/{id}</code></td><td><span class="t-zh">级联清理对应切片与向量索引；跨租户统一返回 404</span><span class="t-en">Cascades chunk & embedding cleanup with strict 404 isolation</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2><span class="t-zh">Hybrid RAG 混合检索与引用溯源</span><span class="t-en">Hybrid RAG Search & Line Citations</span></h2>
+      <p><span class="t-zh"><code>POST /api/knowledge/search</code> 与 Agent 只读工具 <code>knowledge_search</code> 并行结合两路召回信号：</span><span class="t-en">POST /api/knowledge/search and the agent's read-only knowledge_search tool combine two retrieval paths:</span></p>
+      <div class="info-grid">
+        <div class="info-card">
+          <h3><span class="t-zh">中英文词法 BM25</span><span class="t-en">Bilingual Lexical BM25</span></h3>
+          <p><span class="t-zh">基于中文字符二元组 + 英文单词分词实现跨 SQLite/MySQL 一致的异步 BM25 相关性评分。</span><span class="t-en">Consistent async BM25 scoring using CJK bigrams and English word tokenization across both SQLite and MySQL.</span></p>
+        </div>
+        <div class="info-card">
+          <h3><span class="t-zh">向量 RRF 融合 + 二阶段重排</span><span class="t-en">Vector RRF Fusion & Reranking</span></h3>
+          <p><span class="t-zh">配置 Embedding Key 后计算余弦相似度，经 Reciprocal Rank Fusion（RRF）融合并二阶段重排，返回带 <code>source_path:Lstart-end</code> 的 <code>citations</code>。</span><span class="t-en">When an embedding key is configured, cosine similarity fuses with BM25 via RRF and reranking, returning path:Lstart-end citations.</span></p>
+        </div>
+      </div>
+      <nav class="pager" aria-label="Page pagination"><a href="models-context.html" class="pager-link prev"><span class="pager-dir"><span class="t-zh">← 上一页</span><span class="t-en">← Previous</span></span><span class="pager-label"><span class="t-zh">模型路由与上下文</span><span class="t-en">Models & Context</span></span></a><a href="workflows-plans.html" class="pager-link next"><span class="pager-dir"><span class="t-zh">下一页 →</span><span class="t-en">Next →</span></span><span class="pager-label"><span class="t-zh">工作流 · Plan · Trace</span><span class="t-en">Workflows, Plans & Trace</span></span></a></nav>
+    </main>
+  </div>
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div><span class="t-zh">MultiClaw · Apache License 2.0 · 单机多租户 AI Agent 运行时（开发基线 v0.1.0）</span><span class="t-en">MultiClaw · Apache License 2.0 · Standalone Multi-Tenant AI Agent Runtime (dev baseline v0.1.0)</span></div>
+      <div class="footer-links">
+        <a href="quickstart.html"><span class="t-zh">快速开始</span><span class="t-en">Quickstart</span></a>
+        <a href="api-reference.html"><span class="t-zh">API 全览</span><span class="t-en">API Reference</span></a>
+        <a href="testing-evals.html"><span class="t-zh">测试与 Eval</span><span class="t-en">Testing & Evals</span></a>
+        <a href="https://github.com/jackgogo360/MultiClaw" target="_blank" rel="noopener noreferrer"><span class="t-zh">GitHub 仓库</span><span class="t-en">Repository</span></a>
+      </div>
+    </div>
+  </footer>
+  <div id="image-lightbox" class="lightbox" hidden>
+    <button type="button" id="lightbox-close" class="lightbox-close"><span class="t-zh">关闭 (Esc)</span><span class="t-en">Close (Esc)</span></button>
+    <img id="lightbox-image" alt="" />
+  </div>
+  <script src="assets/js/site.js"></script>
+</body>
+</html>

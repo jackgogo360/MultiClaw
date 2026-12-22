@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-lang="zh">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>五层分层架构 — MultiClaw</title>
+  <meta name="description" content="MultiClaw 五层分层架构、TenantContext 作用域收窄、RuntimePool 与 SQLite/MySQL 8 双后端边界。" />
+  <link rel="icon" href="assets/img/multiclaw.png" type="image/png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="assets/css/site.css" />
+  <script>
+    (function(){
+      var p = new URLSearchParams(window.location.search).get("lang");
+      var s = null;
+      try { s = localStorage.getItem("multiclaw_lang"); } catch (e) {}
+      var l = (p === "zh" || p === "en") ? p : ((s === "zh" || s === "en") ? s : "zh");
+      document.documentElement.dataset.lang = l;
+      document.documentElement.lang = l === "en" ? "en" : "zh-CN";
+    })();
+  </script>
+</head>
+<body data-title-zh="五层分层架构 — MultiClaw" data-title-en="Architecture — MultiClaw" data-desc-zh="MultiClaw 五层分层架构、TenantContext 作用域收窄、RuntimePool 与 SQLite/MySQL 8 双后端边界。" data-desc-en="MultiClaw 5-layer architecture, TenantContext scope narrowing, RuntimePool, and SQLite/MySQL 8 storage parity.">
+  <header class="site-header">
+    <div class="header-inner">
+      <div style="display:flex;align-items:center;gap:12px;">
+        <a href="index.html" class="brand">
+          <img src="assets/img/multiclaw.png" alt="MultiClaw logo" width="32" height="32" />
+          <span>MultiClaw</span>
+          <span class="brand-version">v0.1.0-dev</span>
+        </a>
+      </div>
+      <nav class="top-nav" aria-label="Primary navigation">
+        <a href="index.html"><span class="t-zh">概览</span><span class="t-en">Overview</span></a><a href="architecture.html" class="active"><span class="t-zh">架构</span><span class="t-en">Architecture</span></a><a href="memory-rag.html"><span class="t-zh">RAG 记忆</span><span class="t-en">Memory & RAG</span></a><a href="security-sandbox.html"><span class="t-zh">安全沙箱</span><span class="t-en">Security</span></a><a href="api-reference.html"><span class="t-zh">API</span><span class="t-en">API</span></a><a href="quickstart.html"><span class="t-zh">快速开始</span><span class="t-en">Quickstart</span></a>
+      </nav>
+      <div class="header-actions">
+        <div class="lang-switch" role="group" aria-label="Language switcher">
+          <button type="button" class="lang-btn" data-set-lang="zh" aria-pressed="true">中文</button>
+          <button type="button" class="lang-btn" data-set-lang="en" aria-pressed="false">EN</button>
+        </div>
+        <a class="gh-link" href="https://github.com/jackgogo360/MultiClaw" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <button type="button" id="mobile-menu-btn" class="mobile-menu-btn" aria-expanded="false" aria-controls="docs-sidebar"><span class="t-zh">导航</span><span class="t-en">Menu</span></button>
+      </div>
+    </div>
+  </header>
+  <div class="docs-shell">
+    <aside id="docs-sidebar" class="sidebar" aria-label="Documentation navigation"><div class="sidebar-group"><div class="sidebar-title"><span class="t-zh">核心平台</span><span class="t-en">Core Platform</span></div><ul class="sidebar-links"><li><a href="index.html"><span class="t-zh">概览首页</span><span class="t-en">Overview</span></a></li><li><a href="architecture.html" class="active"><span class="t-zh">五层分层架构</span><span class="t-en">Architecture</span></a></li><li><a href="quickstart.html"><span class="t-zh">快速开始与部署</span><span class="t-en">Quickstart & Deploy</span></a></li></ul></div><div class="sidebar-group"><div class="sidebar-title"><span class="t-zh">运行时与智能</span><span class="t-en">Runtime & Intelligence</span></div><ul class="sidebar-links"><li><a href="models-context.html"><span class="t-zh">模型路由与上下文</span><span class="t-en">Models & Context</span></a></li><li><a href="memory-rag.html"><span class="t-zh">记忆与 Hybrid RAG</span><span class="t-en">Memory & Hybrid RAG</span></a></li><li><a href="workflows-plans.html"><span class="t-zh">工作流 · Plan · Trace</span><span class="t-en">Workflows, Plans & Trace</span></a></li><li><a href="collaboration.html"><span class="t-zh">子 Agent 与 Team</span><span class="t-en">Sub-Agents & Teams</span></a></li></ul></div><div class="sidebar-group"><div class="sidebar-title"><span class="t-zh">集成、界面与安全</span><span class="t-en">Integration, UI & Security</span></div><ul class="sidebar-links"><li><a href="automations.html"><span class="t-zh">定时任务与通知渠道</span><span class="t-en">Automations & Channels</span></a></li><li><a href="web-console.html"><span class="t-zh">Web 工作台与交互</span><span class="t-en">Web Console</span></a></li><li><a href="security-sandbox.html"><span class="t-zh">安全治理与沙箱</span><span class="t-en">Security & Sandbox</span></a></li></ul></div><div class="sidebar-group"><div class="sidebar-title"><span class="t-zh">参考与质量门禁</span><span class="t-en">Reference & Quality</span></div><ul class="sidebar-links"><li><a href="api-reference.html"><span class="t-zh">HTTP & SSE 接口全览</span><span class="t-en">API Reference</span></a></li><li><a href="testing-evals.html"><span class="t-zh">测试与 Eval 评测</span><span class="t-en">Testing & Evals</span></a></li></ul></div></aside>
+    <main class="article-panel">
+      <div class="breadcrumb">
+        <a href="index.html"><span class="t-zh">首页</span><span class="t-en">Home</span></a>
+        <span>/</span>
+        <span><span class="t-zh">架构说明</span><span class="t-en">Architecture</span></span>
+      </div>
+      <h1><span class="t-zh">五层分层架构与多租户边界</span><span class="t-en">Five-Layer Architecture & Tenancy</span></h1>
+      <p class="article-lead"><span class="t-zh">从 React 19 工作台到 SQLAlchemy 事务与系统沙箱，所有请求都在严格逐级收窄的作用域内执行。</span><span class="t-en">Every request flows through five decoupled layers bounded by server-derived tenant, workspace, session, and run scopes.</span></p>
+      
+      <h2><span class="t-zh">五层分层架构图</span><span class="t-en">Five-Layer Architecture Diagram</span></h2>
+      <p><span class="t-zh">MultiClaw 将浏览器交互、HTTP/SSE 接口、Agent 编排、工具/RAG 治理与持久化/沙箱执行清晰解耦，并由左侧 <code>TenantContext</code> 与右侧 <code>EventRouter</code> 贯穿全链路。</span><span class="t-en">MultiClaw separates UI experience, API/observability, orchestration, tools/RAG governance, and persistence/sandboxing, bound together by TenantContext on the left and EventRouter on the right.</span></p>
+      <div class="poster-frame">
+        <img src="assets/img/multiclaw-architecture.svg" data-zoomable="true" alt="MultiClaw 5-layer architecture diagram" />
+        <div class="poster-caption">
+          <span><span class="t-zh">五层架构、事件通知与检查点恢复路径，以及 Writer Git worktree 显式审阅交付门槛</span><span class="t-en">Five layers, EventRouter recovery/fork return path, and explicit Writer worktree review gate</span></span>
+          <span><span class="t-zh">点击放大矢量图</span><span class="t-en">Click to zoom SVG</span></span>
+        </div>
+      </div>
+
+      <h2><span class="t-zh">租户上下文与作用域收窄</span><span class="t-en">TenantContext Scope Narrowing</span></h2>
+      <p><span class="t-zh">身份由服务端从已校验 JWT Cookie 派生，客户端无法通过传参越权切换租户。作用域按以下层级逐级收窄：</span><span class="t-en">Identity is always derived server-side from the authenticated session cookie. Scopes narrow monotonically down the stack:</span></p>
+      <div class="flow-list">
+        <div class="flow-step"><div class="flow-num">01</div><h4>tenant_id</h4><p><span class="t-zh">用户账号主键，绑定 Secret keyring 与每日 Token 配额。</span><span class="t-en">User principal owning encrypted secrets and daily token quotas.</span></p></div>
+        <div class="flow-step"><div class="flow-num">02</div><h4>workspace_id</h4><p><span class="t-zh">默认工作区根目录、知识库集合、权限规则与自定义指令。</span><span class="t-en">Workspace root, KB collections, permission rules, and instructions.</span></p></div>
+        <div class="flow-step"><div class="flow-num">03</div><h4>session_id</h4><p><span class="t-zh">对话历史、计划版本、队列请求与会话级权限规则。</span><span class="t-en">Conversation history, plan versions, queued runs, and session rules.</span></p></div>
+        <div class="flow-step"><div class="flow-num">04</div><h4>run_id</h4><p><span class="t-zh">租约、检查点、工具执行审计、Trace 与 SSE 事件游标。</span><span class="t-en">Leases, checkpoints, tool audit records, trace, and SSE cursors.</span></p></div>
+      </div>
+
+      <h2><span class="t-zh">RuntimePool 与存储边界</span><span class="t-en">RuntimePool & Storage Parity</span></h2>
+      <div class="info-grid">
+        <div class="info-card">
+          <h3><span class="t-zh">RuntimePool 缓存生命周期</span><span class="t-en">RuntimePool Lifecycle</span></h3>
+          <p><span class="t-zh">每个租户在一个进程内最多保留一个常驻 <code>TenantRuntime</code>。内存状态仅作为可重建缓存；到达容量上限先回收安全空闲实例，或返回带 <code>Retry-After</code> 的 <code>503</code>。</span><span class="t-en">At most one resident TenantRuntime per tenant per process. Run state is DB-authoritative; idle eviction or 503 with Retry-After protects capacity.</span></p>
+        </div>
+        <div class="info-card">
+          <h3><span class="t-zh">SQLite 与 Oracle MySQL 8 对等</span><span class="t-en">SQLite & Oracle MySQL 8 Parity</span></h3>
+          <p><span class="t-zh">所有核心与增量迁移均通过 <code>TenantUnitOfWork</code> 与 7 个 Alembic 版本同步验证 SQLite（aiosqlite）与 Oracle MySQL &gt;= 8.0.36（aiomysql，utf8mb4/InnoDB）。</span><span class="t-en">All core and feature tables pass 7 Alembic revisions across both SQLite (aiosqlite) and Oracle MySQL >= 8.0.36 (aiomysql, utf8mb4/InnoDB).</span></p>
+        </div>
+      </div>
+
+      <div class="callout callout-amber">
+        <div class="callout-title"><span class="t-zh">明确的架构边界（Non-Goals）</span><span class="t-en">Explicit Scope Boundaries</span></div>
+        <p style="margin:0"><span class="t-zh">MultiClaw 当前定位为单进程单机部署：不包含多副本集群协调/Redis 事件总线、多模态文件聊天上传、OAuth2/API Key `/v1` 兼容端点，以及单用户跨工作区切换或外部 KMS/Vault。</span><span class="t-en">MultiClaw intentionally targets single-process standalone deployments: no multi-replica Redis bus, no multimodal chat attachments, no OAuth2 /v1 API keys, and no multi-workspace switching or external KMS/Vault.</span></p>
+      </div>
+      <nav class="pager" aria-label="Page pagination"><a href="index.html" class="pager-link prev"><span class="pager-dir"><span class="t-zh">← 上一页</span><span class="t-en">← Previous</span></span><span class="pager-label"><span class="t-zh">概览首页</span><span class="t-en">Overview</span></span></a><a href="quickstart.html" class="pager-link next"><span class="pager-dir"><span class="t-zh">下一页 →</span><span class="t-en">Next →</span></span><span class="pager-label"><span class="t-zh">快速开始与部署</span><span class="t-en">Quickstart & Deploy</span></span></a></nav>
+    </main>
+  </div>
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div><span class="t-zh">MultiClaw · Apache License 2.0 · 单机多租户 AI Agent 运行时（开发基线 v0.1.0）</span><span class="t-en">MultiClaw · Apache License 2.0 · Standalone Multi-Tenant AI Agent Runtime (dev baseline v0.1.0)</span></div>
+      <div class="footer-links">
+        <a href="quickstart.html"><span class="t-zh">快速开始</span><span class="t-en">Quickstart</span></a>
+        <a href="api-reference.html"><span class="t-zh">API 全览</span><span class="t-en">API Reference</span></a>
+        <a href="testing-evals.html"><span class="t-zh">测试与 Eval</span><span class="t-en">Testing & Evals</span></a>
+        <a href="https://github.com/jackgogo360/MultiClaw" target="_blank" rel="noopener noreferrer"><span class="t-zh">GitHub 仓库</span><span class="t-en">Repository</span></a>
+      </div>
+    </div>
+  </footer>
+  <div id="image-lightbox" class="lightbox" hidden>
+    <button type="button" id="lightbox-close" class="lightbox-close"><span class="t-zh">关闭 (Esc)</span><span class="t-en">Close (Esc)</span></button>
+    <img id="lightbox-image" alt="" />
+  </div>
+  <script src="assets/js/site.js"></script>
+</body>
+</html>

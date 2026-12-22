@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-lang="zh">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>快速开始与部署 — MultiClaw</title>
+  <meta name="description" content="MultiClaw 本地开发快速启动步骤、SQLite / Oracle MySQL 8 数据库初始化与环境变量配置指南。" />
+  <link rel="icon" href="assets/img/multiclaw.png" type="image/png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="assets/css/site.css" />
+  <script>
+    (function(){
+      var p = new URLSearchParams(window.location.search).get("lang");
+      var s = null;
+      try { s = localStorage.getItem("multiclaw_lang"); } catch (e) {}
+      var l = (p === "zh" || p === "en") ? p : ((s === "zh" || s === "en") ? s : "zh");
+      document.documentElement.dataset.lang = l;
+      document.documentElement.lang = l === "en" ? "en" : "zh-CN";
+    })();
+  </script>
+</head>
+<body data-title-zh="快速开始与部署 — MultiClaw" data-title-en="Quickstart &amp; Deploy — MultiClaw" data-desc-zh="MultiClaw 本地开发快速启动步骤、SQLite / Oracle MySQL 8 数据库初始化与环境变量配置指南。" data-desc-en="Step-by-step quickstart for SQLite, Oracle MySQL 8, key setup, and MultiClaw environment configuration.">
+  <header class="site-header">
+    <div class="header-inner">
+      <div style="display:flex;align-items:center;gap:12px;">
+        <a href="index.html" class="brand">
+          <img src="assets/img/multiclaw.png" alt="MultiClaw logo" width="32" height="32" />
+          <span>MultiClaw</span>
+          <span class="brand-version">v0.1.0-dev</span>
+        </a>
+      </div>
+      <nav class="top-nav" aria-label="Primary navigation">
+        <a href="index.html"><span class="t-zh">概览</span><span class="t-en">Overview</span></a><a href="architecture.html"><span class="t-zh">架构</span><span class="t-en">Architecture</span></a><a href="memory-rag.html"><span class="t-zh">RAG 记忆</span><span class="t-en">Memory & RAG</span></a><a href="security-sandbox.html"><span class="t-zh">安全沙箱</span><span class="t-en">Security</span></a><a href="api-reference.html"><span class="t-zh">API</span><span class="t-en">API</span></a><a href="quickstart.html" class="active"><span class="t-zh">快速开始</span><span class="t-en">Quickstart</span></a>
+      </nav>
+      <div class="header-actions">
+        <div class="lang-switch" role="group" aria-label="Language switcher">
+          <button type="button" class="lang-btn" data-set-lang="zh" aria-pressed="true">中文</button>
+          <button type="button" class="lang-btn" data-set-lang="en" aria-pressed="false">EN</button>
+        </div>
+        <a class="gh-link" href="https://github.com/jackgogo360/MultiClaw" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <button type="button" id="mobile-menu-btn" class="mobile-menu-btn" aria-expanded="false" aria-controls="docs-sidebar"><span class="t-zh">导航</span><span class="t-en">Menu</span></button>
+      </div>
+    </div>
+  </header>
+  <div class="docs-shell">
+    <aside id="docs-sidebar" class="sidebar" aria-label="Documentation navigation"><div class="sidebar-group"><div class="sidebar-title"><span class="t-zh">核心平台</span><span class="t-en">Core Platform</span></div><ul class="sidebar-links"><li><a href="index.html"><span class="t-zh">概览首页</span><span class="t-en">Overview</span></a></li><li><a href="architecture.html"><span class="t-zh">五层分层架构</span><span class="t-en">Architecture</span></a></li><li><a href="quickstart.html" class="active"><span class="t-zh">快速开始与部署</span><span class="t-en">Quickstart & Deploy</span></a></li></ul></div><div class="sidebar-group"><div class="sidebar-title"><span class="t-zh">运行时与智能</span><span class="t-en">Runtime & Intelligence</span></div><ul class="sidebar-links"><li><a href="models-context.html"><span class="t-zh">模型路由与上下文</span><span class="t-en">Models & Context</span></a></li><li><a href="memory-rag.html"><span class="t-zh">记忆与 Hybrid RAG</span><span class="t-en">Memory & Hybrid RAG</span></a></li><li><a href="workflows-plans.html"><span class="t-zh">工作流 · Plan · Trace</span><span class="t-en">Workflows, Plans & Trace</span></a></li><li><a href="collaboration.html"><span class="t-zh">子 Agent 与 Team</span><span class="t-en">Sub-Agents & Teams</span></a></li></ul></div><div class="sidebar-group"><div class="sidebar-title"><span class="t-zh">集成、界面与安全</span><span class="t-en">Integration, UI & Security</span></div><ul class="sidebar-links"><li><a href="automations.html"><span class="t-zh">定时任务与通知渠道</span><span class="t-en">Automations & Channels</span></a></li><li><a href="web-console.html"><span class="t-zh">Web 工作台与交互</span><span class="t-en">Web Console</span></a></li><li><a href="security-sandbox.html"><span class="t-zh">安全治理与沙箱</span><span class="t-en">Security & Sandbox</span></a></li></ul></div><div class="sidebar-group"><div class="sidebar-title"><span class="t-zh">参考与质量门禁</span><span class="t-en">Reference & Quality</span></div><ul class="sidebar-links"><li><a href="api-reference.html"><span class="t-zh">HTTP & SSE 接口全览</span><span class="t-en">API Reference</span></a></li><li><a href="testing-evals.html"><span class="t-zh">测试与 Eval 评测</span><span class="t-en">Testing & Evals</span></a></li></ul></div></aside>
+    <main class="article-panel">
+      <div class="breadcrumb">
+        <a href="index.html"><span class="t-zh">首页</span><span class="t-en">Home</span></a>
+        <span>/</span>
+        <span><span class="t-zh">核心平台</span><span class="t-en">Core Platform</span></span>
+      </div>
+      <h1><span class="t-zh">快速开始与单机部署</span><span class="t-en">Quickstart & Standalone Deployment</span></h1>
+      <p class="article-lead"><span class="t-zh">从干净检出到 Alembic 数据库迁移、服务就绪检查与双后端切换的完整指南。</span><span class="t-en">Go from a fresh checkout to Alembic migrations, readiness checks, and SQLite or MySQL 8 startup in minutes.</span></p>
+      
+      <h2><span class="t-zh">1. 安装依赖与前端构建</span><span class="t-en">1. Install Dependencies</span></h2>
+      <pre><code>uv sync
+cd frontend &amp;&amp; npm ci &amp;&amp; npm run build &amp;&amp; cd ..</code></pre>
+
+      <h2><span class="t-zh">2. 配置开发密钥（当前 Shell）</span><span class="t-en">2. Generate Ephemeral Dev Keys</span></h2>
+      <pre><code>export MULTICLAW_AUTH_JWT_SIGNING_KEY="$(uv run python -c 'import secrets; print(secrets.token_urlsafe(48))')"
+export MULTICLAW_SECRETS_KEYRING_B64="$(uv run python -c 'import base64,json,secrets; payload={"active_key_version":1,"keys":{"1":base64.b64encode(secrets.token_bytes(32)).decode()}}; print(base64.b64encode(json.dumps(payload).encode()).decode())')"
+export MULTICLAW_EMAIL__PROVIDER=brevo
+export MULTICLAW_BREVO__MOCK=true</code></pre>
+      <div class="callout">
+        <div class="callout-title"><span class="t-zh">生产密钥管理提示</span><span class="t-en">Production Key Hygiene</span></div>
+        <p style="margin:0"><span class="t-zh">生产环境请通过受控环境变量或权限为 <code>0600</code> 的密钥文件提供稳定密钥（不要每次启动重新生成，否则既有用户密钥与会话 Cookie 将失效）；登录验证码需配置真实 Brevo 或 Resend 提供商。</span><span class="t-en">Use stable environment variables or 0600 secret files in production so encrypted tenant credentials remain readable; configure Brevo or Resend for live OTP logins.</span></p>
+      </div>
+
+      <h2><span class="t-zh">3. 初始化数据库并启动服务</span><span class="t-en">3. Migrate Database & Run Services</span></h2>
+      <pre><code>mkdir -p data
+export MULTICLAW_DATABASE__DRIVER=sqlite
+export MULTICLAW_DATABASE__URL=sqlite+aiosqlite:///data/multiclaw-dev.db
+uv run multiclaw db upgrade
+uv run multiclaw db check
+
+# Terminal 1: FastAPI backend
+uv run uvicorn multiclaw.server:app --host 127.0.0.1 --port 15800 --reload
+
+# Terminal 2: Vite frontend dev server
+cd frontend &amp;&amp; npm run dev</code></pre>
+      <p><span class="t-zh">随后打开 <code>http://127.0.0.1:5173</code>（开发界面）或访问单端口生产静态服务 <code>http://127.0.0.1:15800</code>；就绪探针为 <code>/api/health/ready</code>。</span><span class="t-en">Open http://127.0.0.1:5173 for Vite dev or http://127.0.0.1:15800 when serving compiled static assets; monitor readiness at /api/health/ready.</span></p>
+
+      <h2><span class="t-zh">Oracle MySQL 8 切换配置</span><span class="t-en">Switching to Oracle MySQL 8</span></h2>
+      <pre><code>export MULTICLAW_DATABASE__DRIVER=mysql
+export MULTICLAW_DATABASE__URL="mysql+aiomysql://&lt;user&gt;:&lt;password&gt;@127.0.0.1:3306/multiclaw"
+uv run multiclaw db upgrade
+uv run multiclaw db check</code></pre>
+      <p><span class="t-zh">Oracle MySQL 需满足 <code>&gt;= 8.0.36</code>、<code>utf8mb4</code> 字符集、InnoDB 引擎、<code>READ-COMMITTED</code> 隔离级别与 UTC 时区，启动前由 <code>/api/health/ready</code> 自动校验。</span><span class="t-en">Oracle MySQL >= 8.0.36 requires utf8mb4, InnoDB, READ-COMMITTED, and UTC timezone, automatically verified by /api/health/ready.</span></p>
+
+      <h2><span class="t-zh">20 组核心配置模块（multiclaw.toml / MULTICLAW_*）</span><span class="t-en">20 Configuration Groups (TOML & Env)</span></h2>
+      <p><span class="t-zh">所有 Pydantic 配置均可按 <code>MULTICLAW_&lt;GROUP&gt;__&lt;FIELD&gt;</code> 覆盖，涵盖：<code>app</code> · <code>deployment</code> · <code>database</code> · <code>workspace</code> · <code>runtime</code> · <code>workflow</code> · <code>secrets</code> · <code>deletion</code> · <code>planning</code> · <code>llm</code> · <code>memory</code> · <code>governance</code> · <code>tools</code> · <code>agent</code> · <code>skills</code> · <code>auth</code> · <code>email</code> · <code>brevo</code> · <code>resend</code> · <code>mcp</code>（外加 <code>observability</code> 指标/OTLP）。</span><span class="t-en">Every Pydantic group maps to MULTICLAW_<GROUP>__<FIELD>: app, deployment, database, workspace, runtime, workflow, secrets, deletion, planning, llm, memory, governance, tools, agent, skills, auth, email, brevo, resend, mcp (plus observability).</span></p>
+      <nav class="pager" aria-label="Page pagination"><a href="architecture.html" class="pager-link prev"><span class="pager-dir"><span class="t-zh">← 上一页</span><span class="t-en">← Previous</span></span><span class="pager-label"><span class="t-zh">五层分层架构</span><span class="t-en">Architecture</span></span></a><a href="models-context.html" class="pager-link next"><span class="pager-dir"><span class="t-zh">下一页 →</span><span class="t-en">Next →</span></span><span class="pager-label"><span class="t-zh">模型路由与上下文</span><span class="t-en">Models & Context</span></span></a></nav>
+    </main>
+  </div>
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div><span class="t-zh">MultiClaw · Apache License 2.0 · 单机多租户 AI Agent 运行时（开发基线 v0.1.0）</span><span class="t-en">MultiClaw · Apache License 2.0 · Standalone Multi-Tenant AI Agent Runtime (dev baseline v0.1.0)</span></div>
+      <div class="footer-links">
+        <a href="quickstart.html"><span class="t-zh">快速开始</span><span class="t-en">Quickstart</span></a>
+        <a href="api-reference.html"><span class="t-zh">API 全览</span><span class="t-en">API Reference</span></a>
+        <a href="testing-evals.html"><span class="t-zh">测试与 Eval</span><span class="t-en">Testing & Evals</span></a>
+        <a href="https://github.com/jackgogo360/MultiClaw" target="_blank" rel="noopener noreferrer"><span class="t-zh">GitHub 仓库</span><span class="t-en">Repository</span></a>
+      </div>
+    </div>
+  </footer>
+  <div id="image-lightbox" class="lightbox" hidden>
+    <button type="button" id="lightbox-close" class="lightbox-close"><span class="t-zh">关闭 (Esc)</span><span class="t-en">Close (Esc)</span></button>
+    <img id="lightbox-image" alt="" />
+  </div>
+  <script src="assets/js/site.js"></script>
+</body>
+</html>

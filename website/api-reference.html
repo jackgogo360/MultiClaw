@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-lang="zh">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HTTP &amp; SSE 接口全览 — MultiClaw</title>
+  <meta name="description" content="MultiClaw 完整 HTTP / SSE 路由参考，涵盖认证、聊天流、Durable Plans、Trace/Fork、Hybrid RAG、协作与自动化接口。" />
+  <link rel="icon" href="assets/img/multiclaw.png" type="image/png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="assets/css/site.css" />
+  <script>
+    (function(){
+      var p = new URLSearchParams(window.location.search).get("lang");
+      var s = null;
+      try { s = localStorage.getItem("multiclaw_lang"); } catch (e) {}
+      var l = (p === "zh" || p === "en") ? p : ((s === "zh" || s === "en") ? s : "zh");
+      document.documentElement.dataset.lang = l;
+      document.documentElement.lang = l === "en" ? "en" : "zh-CN";
+    })();
+  </script>
+</head>
+<body data-title-zh="HTTP &amp; SSE 接口全览 — MultiClaw" data-title-en="API Reference — MultiClaw" data-desc-zh="MultiClaw 完整 HTTP / SSE 路由参考，涵盖认证、聊天流、Durable Plans、Trace/Fork、Hybrid RAG、协作与自动化接口。" data-desc-en="Complete HTTP and SSE endpoint directory covering auth, chat streaming, plans, trace/fork, RAG, teams, and triggers.">
+  <header class="site-header">
+    <div class="header-inner">
+      <div style="display:flex;align-items:center;gap:12px;">
+        <a href="index.html" class="brand">
+          <img src="assets/img/multiclaw.png" alt="MultiClaw logo" width="32" height="32" />
+          <span>MultiClaw</span>
+          <span class="brand-version">v0.1.0-dev</span>
+        </a>
+      </div>
+      <nav class="top-nav" aria-label="Primary navigation">
+        <a href="index.html"><span class="t-zh">概览</span><span class="t-en">Overview</span></a><a href="architecture.html"><span class="t-zh">架构</span><span class="t-en">Architecture</span></a><a href="memory-rag.html"><span class="t-zh">RAG 记忆</span><span class="t-en">Memory & RAG</span></a><a href="security-sandbox.html"><span class="t-zh">安全沙箱</span><span class="t-en">Security</span></a><a href="api-reference.html" class="active"><span class="t-zh">API</span><span class="t-en">API</span></a><a href="quickstart.html"><span class="t-zh">快速开始</span><span class="t-en">Quickstart</span></a>
+      </nav>
+      <div class="header-actions">
+        <div class="lang-switch" role="group" aria-label="Language switcher">
+          <button type="button" class="lang-btn" data-set-lang="zh" aria-pressed="true">中文</button>
+          <button type="button" class="lang-btn" data-set-lang="en" aria-pressed="false">EN</button>
+        </div>
+        <a class="gh-link" href="https://github.com/jackgogo360/MultiClaw" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <button type="button" id="mobile-menu-btn" class="mobile-menu-btn" aria-expanded="false" aria-controls="docs-sidebar"><span class="t-zh">导航</span><span class="t-en">Menu</span></button>
+      </div>
+    </div>
+  </header>
+  <div class="docs-shell">
+    <aside id="docs-sidebar" class="sidebar" aria-label="Documentation navigation"><div class="sidebar-group"><div class="sidebar-title"><span class="t-zh">核心平台</span><span class="t-en">Core Platform</span></div><ul class="sidebar-links"><li><a href="index.html"><span class="t-zh">概览首页</span><span class="t-en">Overview</span></a></li><li><a href="architecture.html"><span class="t-zh">五层分层架构</span><span class="t-en">Architecture</span></a></li><li><a href="quickstart.html"><span class="t-zh">快速开始与部署</span><span class="t-en">Quickstart & Deploy</span></a></li></ul></div><div class="sidebar-group"><div class="sidebar-title"><span class="t-zh">运行时与智能</span><span class="t-en">Runtime & Intelligence</span></div><ul class="sidebar-links"><li><a href="models-context.html"><span class="t-zh">模型路由与上下文</span><span class="t-en">Models & Context</span></a></li><li><a href="memory-rag.html"><span class="t-zh">记忆与 Hybrid RAG</span><span class="t-en">Memory & Hybrid RAG</span></a></li><li><a href="workflows-plans.html"><span class="t-zh">工作流 · Plan · Trace</span><span class="t-en">Workflows, Plans & Trace</span></a></li><li><a href="collaboration.html"><span class="t-zh">子 Agent 与 Team</span><span class="t-en">Sub-Agents & Teams</span></a></li></ul></div><div class="sidebar-group"><div class="sidebar-title"><span class="t-zh">集成、界面与安全</span><span class="t-en">Integration, UI & Security</span></div><ul class="sidebar-links"><li><a href="automations.html"><span class="t-zh">定时任务与通知渠道</span><span class="t-en">Automations & Channels</span></a></li><li><a href="web-console.html"><span class="t-zh">Web 工作台与交互</span><span class="t-en">Web Console</span></a></li><li><a href="security-sandbox.html"><span class="t-zh">安全治理与沙箱</span><span class="t-en">Security & Sandbox</span></a></li></ul></div><div class="sidebar-group"><div class="sidebar-title"><span class="t-zh">参考与质量门禁</span><span class="t-en">Reference & Quality</span></div><ul class="sidebar-links"><li><a href="api-reference.html" class="active"><span class="t-zh">HTTP & SSE 接口全览</span><span class="t-en">API Reference</span></a></li><li><a href="testing-evals.html"><span class="t-zh">测试与 Eval 评测</span><span class="t-en">Testing & Evals</span></a></li></ul></div></aside>
+    <main class="article-panel">
+      <div class="breadcrumb">
+        <a href="index.html"><span class="t-zh">首页</span><span class="t-en">Home</span></a>
+        <span>/</span>
+        <span><span class="t-zh">参考与质量门禁</span><span class="t-en">Reference & Quality</span></span>
+      </div>
+      <h1><span class="t-zh">HTTP & SSE 接口全览</span><span class="t-en">HTTP & SSE API Reference</span></h1>
+      <p class="article-lead"><span class="t-zh">可按模块分类和关键词实时筛选的公开接口目录。</span><span class="t-en">Interactive filterable directory of all MultiClaw HTTP, SSE, webhook, and monitoring endpoints.</span></p>
+      
+      <p><span class="t-zh">所有业务接口运行于 <code>/api/*</code>，通过 Cookie JWT 与 <code>X-CSRF-Token</code> 保护；持有有效会话后，可访问 <code>/docs</code> 与 <code>/openapi.json</code> 获取完整 Pydantic Schema。</span><span class="t-en">All business endpoints live under /api/* with Cookie JWT and X-CSRF-Token enforcement. Authenticated sessions can inspect live schemas at /docs and /openapi.json.</span></p>
+
+      <div class="filter-bar">
+        <input type="search" id="api-search-input" class="filter-input" data-placeholder-zh="按路径或说明过滤（例如 /knowledge、webhook、fork）..." data-placeholder-en="Filter routes or description (e.g. /knowledge, webhook, fork)..." placeholder="按路径或说明过滤（例如 /knowledge、webhook、fork）..." aria-label="Filter API routes" />
+        <div class="filter-pills">
+          <button type="button" class="filter-pill active" data-group="all"><span class="t-zh">全部</span><span class="t-en">All</span></button>
+          <button type="button" class="filter-pill" data-group="auth"><span class="t-zh">认证</span><span class="t-en">Auth</span></button>
+          <button type="button" class="filter-pill" data-group="chat"><span class="t-zh">会话与 Run</span><span class="t-en">Chat & Runs</span></button>
+          <button type="button" class="filter-pill" data-group="prefs"><span class="t-zh">偏好与文件</span><span class="t-en">Prefs & Files</span></button>
+          <button type="button" class="filter-pill" data-group="rag"><span class="t-zh">记忆与 RAG</span><span class="t-en">Memory & RAG</span></button>
+          <button type="button" class="filter-pill" data-group="collab"><span class="t-zh">团队协作</span><span class="t-en">Teams</span></button>
+          <button type="button" class="filter-pill" data-group="auto"><span class="t-zh">自动化</span><span class="t-en">Automation</span></button>
+          <button type="button" class="filter-pill" data-group="sec"><span class="t-zh">安全与运维</span><span class="t-en">Security & Ops</span></button>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th><span class="t-zh">方法与路径</span><span class="t-en">Method & Path</span></th><th><span class="t-zh">认证要求</span><span class="t-en">Auth / Guard</span></th><th><span class="t-zh">功能语义</span><span class="t-en">Behavior</span></th></tr></thead>
+          <tbody>
+          <tr data-api-group="auth"><td><code>GET /api/auth/csrf</code></td><td>公开 / Public</td><td><span class="t-zh">签发 csrf_token cookie 并返回 token</span><span class="t-en">Issue csrf_token cookie and token payload</span></td></tr>
+          <tr data-api-group="auth"><td><code>POST /api/auth/send-code · /verify</code></td><td>公开 + CSRF</td><td><span class="t-zh">发送 6 位邮箱登录码并核验签发 HttpOnly JWT</span><span class="t-en">Send 6-digit email OTP and issue HttpOnly JWT</span></td></tr>
+          <tr data-api-group="auth"><td><code>GET /api/auth/me · POST /api/auth/logout</code></td><td>会话 / CSRF</td><td><span class="t-zh">查询当前用户态或注销清除 Cookie</span><span class="t-en">Inspect current identity or logout</span></td></tr>
+          <tr data-api-group="chat"><td><code>GET/POST/PATCH/DELETE /api/sessions</code></td><td>会话 / CSRF</td><td><span class="t-zh">列出（含 ?q= 搜索）、创建、重命名、归档与删除会话</span><span class="t-en">List (with ?q= search), create, rename, archive, delete sessions</span></td></tr>
+          <tr data-api-group="chat"><td><code>GET /api/sessions/{id}/export · POST .../branch</code></td><td>会话 / CSRF</td><td><span class="t-zh">导出 Markdown/JSON 会话或派生无损分支</span><span class="t-en">Export Markdown/JSON or fork session branch</span></td></tr>
+          <tr data-api-group="chat"><td><code>POST /api/chat</code></td><td>会话 + CSRF (SSE)</td><td><span class="t-zh">发起聊天/计划流；支持 model、planning_mode 与 context_refs</span><span class="t-en">Start chat/plan SSE stream with model override & context_refs</span></td></tr>
+          <tr data-api-group="chat"><td><code>GET /api/runs/{id}/events · POST .../steer</code></td><td>会话 / CSRF</td><td><span class="t-zh">SSE 游标重连订阅与持久化补充指令</span><span class="t-en">Cursor-resumable SSE events and run steering</span></td></tr>
+          <tr data-api-group="chat"><td><code>GET /api/runs/{id}/trace · POST .../fork</code></td><td>会话 / CSRF</td><td><span class="t-zh">读取按时间排序的 Trace 时间线或从检查点分叉</span><span class="t-en">Chronological run trace timeline and Checkpoint Fork</span></td></tr>
+          <tr data-api-group="chat"><td><code>POST /api/plans/{id}/decision · .../runs</code></td><td>会话 + CSRF</td><td><span class="t-zh">Plan 批准/拒绝/CAS 修订与重跑</span><span class="t-en">Approve/reject/revise Durable Plan and rerun</span></td></tr>
+          <tr data-api-group="prefs"><td><code>GET/PUT /api/preferences</code></td><td>会话 / CSRF</td><td><span class="t-zh">读写默认模型、降级链、MCP/Skill 开关与 custom_instructions</span><span class="t-en">Read/write model defaults, fallbacks, toggles & custom_instructions</span></td></tr>
+          <tr data-api-group="prefs"><td><code>GET/POST/DELETE /api/prompt-templates</code></td><td>会话 / CSRF</td><td><span class="t-zh">管理最多 30 个 /slash Prompt 模板（自动脱敏）</span><span class="t-en">Manage up to 30 redacted /slash prompt templates</span></td></tr>
+          <tr data-api-group="prefs"><td><code>GET /api/models · /api/runtime/capabilities · /api/usage/summary</code></td><td>会话</td><td><span class="t-zh">模型目录、Skills/MCP/沙箱状态与缓存/费用汇总</span><span class="t-en">Model catalog, capabilities readiness & token/cost/cache summary</span></td></tr>
+          <tr data-api-group="prefs"><td><code>GET /api/workspace/files|file|diff|rules</code></td><td>会话</td><td><span class="t-zh">只读文件树、行切片预览、Git Diff 与 AGENTS/CLAUDE 规则</span><span class="t-en">Read-only file tree, line slice preview, Git diff & workspace rules</span></td></tr>
+          <tr data-api-group="rag"><td><code>GET/POST/PATCH/DELETE /api/memories · POST .../distill</code></td><td>会话 / CSRF</td><td><span class="t-zh">长期记忆 CRUD 与会话自动提炼冲突消解</span><span class="t-en">Long-term memory CRUD and auto-distillation with conflict resolution</span></td></tr>
+          <tr data-api-group="rag"><td><code>GET/POST/DELETE /api/knowledge/collections · DELETE .../documents/{id}</code></td><td>会话 / CSRF</td><td><span class="t-zh">知识集合管理与级联清理单文档删除</span><span class="t-en">KB collections CRUD and single-document cascading delete</span></td></tr>
+          <tr data-api-group="rag"><td><code>POST .../upload · .../index-workspace · /api/knowledge/search</code></td><td>会话 + CSRF</td><td><span class="t-zh">富文本上传、SHA-256 增量同步（prune_missing）与 Hybrid RAG 检索</span><span class="t-en">Rich upload, SHA-256 incremental sync, and Hybrid RAG search</span></td></tr>
+          <tr data-api-group="collab"><td><code>GET /api/collaboration · POST /api/agents · POST /api/teams</code></td><td>会话 / CSRF</td><td><span class="t-zh">只读子 Agent 分派与 2–6 人团队/任务板/消息协作</span><span class="t-en">Sub-agent dispatch and 2-6 member Agent Teams coordination</span></td></tr>
+          <tr data-api-group="collab"><td><code>GET .../changes · POST .../accept</code></td><td>会话 / CSRF</td><td><span class="t-zh">查看成员/团队 worktree Diff 并校验 digest 后应用</span><span class="t-en">Inspect worktree Diff + digest and explicitly accept changes</span></td></tr>
+          <tr data-api-group="auto"><td><code>GET/POST/PATCH/DELETE /api/triggers · GET .../deliveries</code></td><td>会话 / CSRF</td><td><span class="t-zh">管理 Cron/One-off 触发器及查看幂等投递记录</span><span class="t-en">Manage Cron/One-off triggers and inspect delivery logs</span></td></tr>
+          <tr data-api-group="auto"><td><code>GET/POST/PATCH/DELETE /api/webhooks · POST .../rotate-secret</code></td><td>会话 / CSRF</td><td><span class="t-zh">管理入站 Webhook 与密钥轮换</span><span class="t-en">Manage inbound webhooks and HMAC secret rotation</span></td></tr>
+          <tr data-api-group="auto"><td><code>POST /api/webhooks/{webhook_id}</code></td><td>HMAC-SHA256 + 防重放</td><td><span class="t-zh">公开入站事件端点（300s 窗口、64 KiB 限制）</span><span class="t-en">Public HMAC-signed webhook endpoint with 300s replay guard</span></td></tr>
+          <tr data-api-group="auto"><td><code>GET/POST/DELETE /api/channels · POST .../test</code></td><td>会话 / CSRF</td><td><span class="t-zh">Slack/Discord/飞书/企微加密通知渠道管理与测试</span><span class="t-en">Encrypted Slack/Discord/Feishu/WeCom channel management</span></td></tr>
+          <tr data-api-group="sec"><td><code>GET/PUT/DELETE/POST /api/secrets/{provider}/{name}</code></td><td>会话 + CSRF (+近期认证)</td><td><span class="t-zh">AES-256-GCM 加密凭据增删测（永不返回明文）</span><span class="t-en">Envelope-encrypted credential CRUD and live probe</span></td></tr>
+          <tr data-api-group="sec"><td><code>GET/POST/DELETE /api/permission-rules · POST /api/approvals/{id}/decision</code></td><td>会话 / CSRF</td><td><span class="t-zh">声明式 allow/deny/ask 规则与 CAS 审批决策</span><span class="t-en">Declarative permission rules and CAS approval decisions</span></td></tr>
+          <tr data-api-group="sec"><td><code>GET /api/audit-logs · POST/GET /api/account/deletion</code></td><td>会话 / CSRF / 近期认证</td><td><span class="t-zh">脱敏审计日志与延迟账号删除/恢复流程</span><span class="t-en">Redacted audit logs and recoverable delayed account deletion</span></td></tr>
+          <tr data-api-group="sec"><td><code>GET /api/health/live · /api/health/ready · GET /metrics</code></td><td>公开 / 运维 Token</td><td><span class="t-zh">存活/就绪探针（含 MySQL 检查）与 Prometheus 指标</span><span class="t-en">Liveness, readiness (incl. MySQL checks), and Prometheus metrics</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <nav class="pager" aria-label="Page pagination"><a href="security-sandbox.html" class="pager-link prev"><span class="pager-dir"><span class="t-zh">← 上一页</span><span class="t-en">← Previous</span></span><span class="pager-label"><span class="t-zh">安全治理与沙箱</span><span class="t-en">Security & Sandbox</span></span></a><a href="testing-evals.html" class="pager-link next"><span class="pager-dir"><span class="t-zh">下一页 →</span><span class="t-en">Next →</span></span><span class="pager-label"><span class="t-zh">测试与 Eval 评测</span><span class="t-en">Testing & Evals</span></span></a></nav>
+    </main>
+  </div>
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div><span class="t-zh">MultiClaw · Apache License 2.0 · 单机多租户 AI Agent 运行时（开发基线 v0.1.0）</span><span class="t-en">MultiClaw · Apache License 2.0 · Standalone Multi-Tenant AI Agent Runtime (dev baseline v0.1.0)</span></div>
+      <div class="footer-links">
+        <a href="quickstart.html"><span class="t-zh">快速开始</span><span class="t-en">Quickstart</span></a>
+        <a href="api-reference.html"><span class="t-zh">API 全览</span><span class="t-en">API Reference</span></a>
+        <a href="testing-evals.html"><span class="t-zh">测试与 Eval</span><span class="t-en">Testing & Evals</span></a>
+        <a href="https://github.com/jackgogo360/MultiClaw" target="_blank" rel="noopener noreferrer"><span class="t-zh">GitHub 仓库</span><span class="t-en">Repository</span></a>
+      </div>
+    </div>
+  </footer>
+  <div id="image-lightbox" class="lightbox" hidden>
+    <button type="button" id="lightbox-close" class="lightbox-close"><span class="t-zh">关闭 (Esc)</span><span class="t-en">Close (Esc)</span></button>
+    <img id="lightbox-image" alt="" />
+  </div>
+  <script src="assets/js/site.js"></script>
+</body>
+</html>
