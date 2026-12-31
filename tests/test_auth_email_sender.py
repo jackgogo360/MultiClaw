@@ -137,3 +137,20 @@ async def test_resend_sender_posts_expected_payload(monkeypatch):
         },
     }
     response.raise_for_status.assert_called_once_with()
+
+
+@pytest.mark.asyncio
+async def test_email_senders_reject_missing_api_key_before_http_call():
+    from multiclaw.auth import brevo, resend
+
+    empty_settings = Settings(
+        _config_file="/nonexistent",
+        resend={"api_key": "", "sender_email": "noreply@example.com"},
+        brevo={"api_key": "", "sender_email": "noreply@example.com"},
+    )
+
+    with pytest.raises(ValueError, match="api_key"):
+        await resend.send_verification_code(empty_settings, "user@example.com", "123456")
+
+    with pytest.raises(ValueError, match="api_key"):
+        await brevo.send_verification_code(empty_settings, "user@example.com", "123456")

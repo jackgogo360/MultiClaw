@@ -14,6 +14,10 @@ BREVO_API_URL = "https://api.brevo.com/v3/smtp/email"
 
 async def send_verification_code(settings: Settings, to_email: str, code: str) -> None:
     brevo = settings.brevo
+    if not brevo.api_key.strip():
+        raise ValueError("Brevo email provider api_key is not configured")
+    if not brevo.sender_email.strip():
+        raise ValueError("Brevo email provider sender_email is not configured")
     async with httpx.AsyncClient(timeout=15) as client:
         resp = await client.post(
             BREVO_API_URL,

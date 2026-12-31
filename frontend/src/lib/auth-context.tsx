@@ -7,12 +7,14 @@ import {
 } from "./api";
 import { AuthContext } from "./auth-context-store";
 import { chatStore } from "./chat-store";
+import { preferencesStore } from "./preferences-store";
 import { clearCsrfToken, invalidateCsrfToken } from "./security";
 import { sessionStore } from "./session-store";
 
 function resetServerState() {
   sessionStore.reset();
   chatStore.resetServerState();
+  preferencesStore.reset();
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {

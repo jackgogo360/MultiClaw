@@ -33,8 +33,7 @@ async def _upgrade_database(database_url: str) -> None:
 
 
 async def _create_database(*, driver: str, database_url: str) -> Database:
-    if driver == "sqlite":
-        await _upgrade_database(database_url)
+    await _upgrade_database(database_url)
     return Database.create(DatabaseSettings(driver=driver, url=database_url))
 
 

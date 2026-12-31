@@ -45,12 +45,14 @@ from multiclaw.tools.edit_file import EditFileToolBuilder, UndoEditToolBuilder
 from multiclaw.tools.find_dir import FindDirToolBuilder
 from multiclaw.tools.glob import GlobToolBuilder
 from multiclaw.tools.grep import GrepToolBuilder
+from multiclaw.tools.knowledge_search import KnowledgeSearchToolBuilder
 from multiclaw.tools.list_dir import ListDirToolBuilder
 from multiclaw.tools.read_file import ReadFileToolBuilder
 from multiclaw.tools.shell import ShellToolBuilder
 from multiclaw.tools.web_fetch import WebFetchToolBuilder
 from multiclaw.tools.web_search import WebSearchToolBuilder
 from multiclaw.tools.write_file import WriteFileToolBuilder
+from multiclaw.storage.repositories.embeddings import compute_embeddings
 from multiclaw.workflow.recovery import RuntimeRecoveryContinuationService
 
 _SQLITE_MISSING_TABLE_RE = re.compile(r"no such table:\s*(?P<table>[^\s]+)", re.IGNORECASE)
@@ -341,6 +343,47 @@ class RuntimeFactory:
                 settings = apply_params(self.settings, harness_overrides)
             except Exception as error:
                 logger.warning("harness params rejected error_type=%s", type(error).__name__)
+
+        async def knowledge_retriever(
+            context: TenantContext,
+            query: str,
+            top_k: int,
+        ) -> list[MemoryEntry]:
+            vectors = await compute_embeddings(
+                [query],
+                settings=settings,
+                secret_resolver=self.secret_resolver,
+                context=context,
+            )
+            query_embedding = vectors[0] if vectors else None
+            try:
+                async with TenantUnitOfWork(self.database, context) as uow:
+                    hits = await uow.knowledge.search(
+                        query,
+                        top_k=top_k,
+                        query_embedding=query_embedding,
+                    )
+            except (sa_exc.OperationalError, sa_exc.ProgrammingError):
+                return []
+            return [
+                MemoryEntry(
+                    type="knowledge",
+                    role="system",
+                    content=f"[{hit.citation_label or hit.document_title}] {hit.content}",
+                    metadata={
+                        "collection_id": hit.collection_id,
+                        "document_id": hit.document_id,
+                        "source_path": hit.source_path,
+                        "start_line": hit.start_line,
+                        "end_line": hit.end_line,
+                        "citation_label": hit.citation_label,
+                        "score": hit.score,
+                        "rerank_score": hit.rerank_score,
+                    },
+                )
+                for hit in hits
+            ]
+
         agent = MultiClawAgent(
             settings=settings,
             router=router,
@@ -350,6 +393,7 @@ class RuntimeFactory:
             planner=planner,
             event_bus=event_bus,
             skill_manager=skill_manager,
+            knowledge_retriever=knowledge_retriever,
         )
         provider = getattr(self, "evolution_experiences", None)
         if provider is not None:
@@ -403,6 +447,16 @@ class RuntimeFactory:
         )
 
     def _build_scheduler(self, event_bus: EventBus) -> CoreToolScheduler:
+        async def load_rules(context: TenantContext, tool_name: str):
+            try:
+                async with TenantUnitOfWork(self.database, context) as uow:
+                    return await uow.permission_rules.list_rules(
+                        tool_name=tool_name,
+                        session_id=context.session_id,
+                    )
+            except (sa_exc.OperationalError, sa_exc.ProgrammingError):
+                return []
+
         return CoreToolScheduler(
             permission_checker=PermissionChecker(
                 guarded_tools={
@@ -411,7 +465,8 @@ class RuntimeFactory:
                     "undo_edit",
                     "shell",
                     "code_exec",
-                }
+                },
+                rule_loader=load_rules,
             ),
             execution_guard=ExecutionGuard(),
             audit_logger=ScopedAuditLogger(),
@@ -496,6 +551,15 @@ class RuntimeFactory:
             )
         )
         registry.register(WebSearchToolBuilder(workspace_root))
+        if self._current_create_context is not None:
+            registry.register(
+                KnowledgeSearchToolBuilder(
+                    database=self.database,
+                    context=self._current_create_context,
+                    settings=self.settings,
+                    secret_resolver=self.secret_resolver,
+                )
+            )
         return registry
 
     async def _load_workflow_counters(self, context: TenantContext):

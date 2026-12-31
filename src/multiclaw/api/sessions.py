@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import Response
+from pydantic import BaseModel, Field
 
 from multiclaw.api.dependencies import tenant_uow, tenant_context
 from multiclaw.tenancy import TenantContext
@@ -23,6 +24,13 @@ class SessionCreateRequest(BaseModel):
 
 class SessionRenameRequest(BaseModel):
     title: str
+
+
+class SessionBranchRequest(BaseModel):
+    from_message_id: str | None = None
+    edited_content: str | None = Field(default=None, max_length=100_000)
+    mode: Literal["branch", "edit", "regenerate"] = "branch"
+    title: str | None = Field(default=None, max_length=128)
 
 
 class PendingApprovalResponse(BaseModel):
@@ -50,9 +58,10 @@ def _redacted_tool_input(payload_json: object) -> dict[str, Any]:
 @router.get("/sessions")
 async def list_sessions(
     include_archived: bool = False,
+    q: str | None = Query(default=None, max_length=200),
     uow: TenantUnitOfWork = Depends(tenant_uow),
 ):
-    sessions = await uow.sessions.list(include_archived=include_archived)
+    sessions = await uow.sessions.list(include_archived=include_archived, query=q)
     return [session.model_dump(mode="json") for session in sessions]
 
 
@@ -179,3 +188,74 @@ async def get_session_pending_approvals(
         )
         for row in rows
     ]
+
+
+@router.get("/sessions/{session_id}/export")
+async def export_session(
+    session_id: str,
+    format: Literal["markdown", "json"] = "markdown",
+    uow: TenantUnitOfWork = Depends(tenant_uow),
+):
+    session = await uow.sessions.get(session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="session not found")
+    messages = await uow.sessions.get_messages(session_id, limit=500)
+    if format == "json":
+        payload = {
+            "session": session.model_dump(mode="json"),
+            "messages": messages,
+        }
+        return Response(
+            content=json.dumps(payload, indent=2, ensure_ascii=False),
+            media_type="application/json; charset=utf-8",
+            headers={
+                "Content-Disposition": f'attachment; filename="session-{session_id}.json"'
+            },
+        )
+
+    lines = [
+        f"# {session.title}",
+        "",
+        f"- Session ID: `{session.id}`",
+        f"- Status: `{session.status.value}`",
+        "",
+    ]
+    for msg in messages:
+        role_label = "User" if msg.get("role") == "user" else "Assistant"
+        lines.append(f"## {role_label}")
+        lines.append("")
+        lines.append(str(msg.get("content") or ""))
+        lines.append("")
+    markdown = "\n".join(lines)
+    return Response(
+        content=markdown,
+        media_type="text/markdown; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="session-{session_id}.md"'
+        },
+    )
+
+
+@router.post("/sessions/{session_id}/branch", status_code=201)
+async def branch_session(
+    session_id: str,
+    req: SessionBranchRequest,
+    uow: TenantUnitOfWork = Depends(tenant_uow),
+):
+    try:
+        branched, copied_count, pending_prompt = await uow.sessions.branch(
+            session_id,
+            from_message_id=req.from_message_id,
+            edited_content=req.edited_content,
+            mode=req.mode,
+            title=req.title,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail="session not found") from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="message not found") from exc
+    return {
+        "session": branched.model_dump(mode="json"),
+        "copied_count": copied_count,
+        "pending_prompt": pending_prompt,
+    }

@@ -1,8 +1,9 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { runApi, type TaskRun, type RunUsage, type QueuedTask } from "@/lib/api";
+import { runApi, type TaskRun, type RunTraceResponse, type RunUsage, type QueuedTask } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context-store";
 import { sessionStore } from "@/lib/session-store";
 import { chatStore } from "@/lib/chat-store";
+import { ActivityIcon, ChevronDownIcon, GitDiffIcon, TerminalIcon } from "@/components/ui/Icons";
 
 const terminalStatuses = new Set(["completed", "cancelled", "failed_terminal", "blocked_corrupt", "blocked_incompatible"]);
 const labels: Record<string, string> = {
@@ -11,10 +12,22 @@ const labels: Record<string, string> = {
   blocked_corrupt: "Recovery blocked", blocked_incompatible: "Recovery blocked",
 };
 
-function RunProgress({ run, sessionId }: { run: TaskRun; sessionId: string }) {
+function RunProgress({
+  run,
+  sessionId,
+  onForked,
+}: {
+  run: TaskRun;
+  sessionId: string;
+  onForked?: () => void;
+}) {
   const [progress, setProgress] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [usage, setUsage] = useState<RunUsage | null>(null);
+  const [trace, setTrace] = useState<RunTraceResponse | null>(null);
+  const [traceOpen, setTraceOpen] = useState(false);
+  const [traceLoading, setTraceLoading] = useState(false);
+  const [forkingId, setForkingId] = useState<string | null>(null);
 
   useEffect(() => {
     let disposed = false;
@@ -87,14 +100,124 @@ function RunProgress({ run, sessionId }: { run: TaskRun; sessionId: string }) {
     return () => { controller.abort(); if (timer) clearTimeout(timer); };
   }, [run.run_id, run.status, sessionId]);
 
+  const toggleTrace = async () => {
+    if (traceOpen) {
+      setTraceOpen(false);
+      return;
+    }
+    setTraceLoading(true);
+    setError(null);
+    try {
+      const next = await runApi.trace(run.run_id, sessionId);
+      setTrace(next);
+      setTraceOpen(true);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Failed to load run trace");
+    } finally {
+      setTraceLoading(false);
+    }
+  };
+
+  const handleFork = async (checkpointId?: string) => {
+    setForkingId(checkpointId ?? "latest");
+    setError(null);
+    try {
+      const response = await runApi.fork(run.run_id, sessionId, { checkpoint_id: checkpointId });
+      await response.text();
+      sessionStore.requestSessionHydration(sessionId);
+      onForked?.();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Failed to fork run");
+    } finally {
+      setForkingId(null);
+    }
+  };
+
   return (
-    <div className="mt-2 space-y-2">
-      {progress && <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-background p-3 text-xs text-foreground" aria-label="Task progress">{progress}</pre>}
-      {usage && <p className="text-xs text-muted-foreground">
-        {usage.estimated ? "Estimated " : ""}{(usage.total_tokens ?? 0).toLocaleString()} tokens
-        {usage.limits && ` / ${usage.limits.max_run_tokens.toLocaleString()} limit · ${usage.limits.max_run_seconds}s time limit`}
-        {usage.estimated_cost != null && ` · Estimated cost $${usage.estimated_cost.toFixed(4)}${usage.cost_complete ? "" : " (partially priced)"}`}
-      </p>}
+    <div className="mt-2.5 space-y-2.5 rounded-xl border border-border bg-input/70 p-3">
+      {progress && (
+        <pre
+          className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg border border-border bg-background p-3 font-mono text-xs text-foreground"
+          aria-label="Task progress"
+        >
+          {progress}
+        </pre>
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {usage ? (
+          <p className="font-mono text-[11px] text-muted-foreground">
+            {usage.estimated ? "Estimated " : ""}
+            {(usage.total_tokens ?? 0).toLocaleString()} tokens
+            {usage.limits && ` / ${usage.limits.max_run_tokens.toLocaleString()} limit · ${usage.limits.max_run_seconds}s`}
+            {usage.estimated_cost != null && ` · $${usage.estimated_cost.toFixed(4)}${usage.cost_complete ? "" : " (partial)"}`}
+          </p>
+        ) : (
+          <span className="text-[11px] text-muted-foreground">Run {run.run_id.slice(0, 8)}</span>
+        )}
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => void toggleTrace()}
+            disabled={traceLoading}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:border-accent/55 hover:text-accent disabled:opacity-50"
+          >
+            <TerminalIcon size={12} />
+            {traceLoading ? "Loading Trace..." : traceOpen ? "Hide Trace" : "Inspect Trace"}
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleFork()}
+            disabled={forkingId !== null}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:border-accent/55 hover:text-accent disabled:opacity-50"
+          >
+            <GitDiffIcon size={12} />
+            {forkingId === "latest" ? "Forking..." : "Fork Run"}
+          </button>
+        </div>
+      </div>
+
+      {traceOpen && trace && (
+        <div
+          className="space-y-1.5 rounded-xl border border-border bg-background p-3 text-xs"
+          aria-label="Run trace timeline"
+        >
+          {trace.timeline.length === 0 ? (
+            <p className="text-muted-foreground">No trace events recorded yet.</p>
+          ) : (
+            trace.timeline.map((event) => (
+              <div
+                key={`${event.kind}-${event.item_id}`}
+                className="flex items-start justify-between gap-2 border-b border-border/50 pb-2 last:border-b-0 last:pb-0"
+              >
+                <div className="min-w-0 flex-1">
+                  <span className="mr-1.5 rounded border border-accent/30 bg-accent/10 px-1.5 py-0.5 font-mono text-[10px] text-accent">
+                    {event.kind}
+                  </span>
+                  <span className="font-medium text-foreground">
+                    {event.phase ?? event.tool_name ?? event.event_type ?? event.item_id}
+                  </span>
+                  {event.status && <span className="ml-1.5 text-muted-foreground">({event.status})</span>}
+                  {(event.summary || event.detail) && (
+                    <div className="mt-0.5 truncate text-muted-foreground">
+                      {event.summary ?? event.detail}
+                    </div>
+                  )}
+                </div>
+                {event.kind === "checkpoint" && event.forkable !== false && (
+                  <button
+                    type="button"
+                    onClick={() => void handleFork(event.item_id)}
+                    disabled={forkingId !== null}
+                    className="shrink-0 rounded-md border border-border bg-surface px-2 py-0.5 text-[11px] text-muted-foreground hover:border-accent hover:text-accent disabled:opacity-50"
+                  >
+                    {forkingId === event.item_id ? "Forking..." : "Fork from here"}
+                  </button>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      )}
       {error && <p role="alert" className="text-xs text-danger">{error}</p>}
     </div>
   );
@@ -106,6 +229,7 @@ export function TaskPanel() {
   const [runs, setRuns] = useState<TaskRun[]>([]);
   const [queued, setQueued] = useState<QueuedTask[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
+  const [userOpen, setUserOpen] = useState<boolean | null>(null);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -135,6 +259,7 @@ export function TaskPanel() {
   if (!currentId || accountStatus !== "active") return null;
   const active = runs.find((run) => !terminalStatuses.has(run.status));
   const expanded = runs.find((run) => run.run_id === selected) ?? active;
+  const isOpen = userOpen ?? Boolean(active || expanded || notice || error);
 
   async function control(action: "steer" | "queue" | "cancel") {
     if (!currentId || busy) return;
@@ -159,26 +284,101 @@ export function TaskPanel() {
   }
 
   return (
-    <details className="border-b border-border bg-surface px-4 py-2" open={Boolean(active || expanded || notice || error)}>
-      <summary className="cursor-pointer text-sm text-muted-foreground">Tasks{active ? ` · ${labels[active.status] ?? active.status}` : ` · ${runs.length}`}</summary>
-      <div className="mt-2 max-h-80 overflow-auto">
-        <p className="mb-2 text-xs text-muted-foreground">Tasks continue when you close this page. Reopen this conversation to view progress.</p>
-        <div className="flex flex-wrap gap-2">
-          {runs.slice(0, 10).map((run) => <button key={run.run_id} className="rounded border border-border px-2 py-1 text-xs hover:border-accent" onClick={() => setSelected(run.run_id)}>{labels[run.status] ?? run.status} · {new Date(run.created_at).toLocaleTimeString()}</button>)}
-        </div>
-        {queued.filter((task) => task.status !== "completed").slice(0, 10).map((task) => <p key={task.queue_id} className="mt-2 text-xs text-muted-foreground">{task.status}: {task.message.slice(0, 160)}{task.error ? ` · ${task.error}` : ""}</p>)}
-        {expanded && <RunProgress key={`${userId}:${currentId}:${expanded.run_id}`} run={expanded} sessionId={currentId} />}
-        {active && <div className="mt-3 space-y-2">
-          <textarea aria-label="Task instruction or follow-up" placeholder="Add an instruction or queue the next task…" value={message} onChange={(event) => setMessage(event.target.value)} maxLength={10000} rows={2} className="w-full rounded-lg border border-border bg-input p-2 text-sm" />
-          <div className="flex flex-wrap gap-2">
-            <button disabled={busy || !message.trim() || active.status === "awaiting_user"} onClick={() => void control("steer")} className="rounded border border-border px-3 py-1 text-xs disabled:opacity-40">Add instruction</button>
-            <button disabled={busy || !message.trim()} onClick={() => void control("queue")} className="rounded border border-border px-3 py-1 text-xs disabled:opacity-40">Queue follow-up</button>
-            <button disabled={busy} onClick={() => void control("cancel")} className="rounded border border-danger/30 px-3 py-1 text-xs text-danger disabled:opacity-40">Cancel task</button>
+    <section
+      aria-label="Tasks panel"
+      className="border-b border-border bg-surface/65 px-4 py-2"
+    >
+      <button
+        type="button"
+        aria-expanded={isOpen}
+        className="flex w-full cursor-pointer items-center justify-between text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+        onClick={() => setUserOpen(!isOpen)}
+      >
+        <span className="inline-flex items-center gap-2">
+          <ActivityIcon size={13} className={active ? "text-accent" : "text-muted-foreground"} />
+          <span>Tasks{active ? ` · ${labels[active.status] ?? active.status}` : ` · ${runs.length}`}</span>
+        </span>
+        <ChevronDownIcon size={14} className={`transition-transform ${isOpen ? "rotate-180" : ""}`} />
+      </button>
+      {isOpen && (
+        <div className="mt-2.5 max-h-80 space-y-2 overflow-auto">
+          <p className="text-[11px] text-muted-foreground">
+            Tasks continue when you close this page. Reopen this conversation to view progress.
+          </p>
+          <div className="flex flex-wrap gap-1.5" aria-label="Session runs">
+            {runs.slice(0, 10).map((run) => {
+              const isSelected = (expanded?.run_id ?? selected) === run.run_id;
+              return (
+                <button
+                  type="button"
+                  key={run.run_id}
+                  className={`rounded-lg border px-2.5 py-1 text-xs transition-colors ${
+                    isSelected
+                      ? "border-accent/50 bg-accent/12 text-accent"
+                      : "border-border bg-input text-muted-foreground hover:border-accent/40 hover:text-foreground"
+                  }`}
+                  onClick={() => setSelected(run.run_id)}
+                >
+                  {labels[run.status] ?? run.status} · {new Date(run.created_at).toLocaleTimeString()}
+                </button>
+              );
+            })}
           </div>
-        </div>}
-        {notice && <p role="status" className="mt-2 text-xs text-muted-foreground">{notice}</p>}
-        {error && <p role="alert" className="mt-2 text-xs text-danger">{error}</p>}
-      </div>
-    </details>
+          {queued.filter((task) => task.status !== "completed").slice(0, 10).map((task) => (
+            <p key={task.queue_id} className="rounded-lg border border-border bg-input px-2.5 py-1.5 text-xs text-muted-foreground">
+              {task.status}: {task.message.slice(0, 160)}{task.error ? ` · ${task.error}` : ""}
+            </p>
+          ))}
+          {expanded && (
+            <RunProgress
+              key={`${userId}:${currentId}:${expanded.run_id}`}
+              run={expanded}
+              sessionId={currentId}
+              onForked={() => {
+                void runApi.list(currentId).then(setRuns).catch(() => undefined);
+              }}
+            />
+          )}
+          {active && (
+            <div className="mt-2 space-y-2 rounded-xl border border-border bg-input/70 p-2.5">
+              <textarea
+                aria-label="Task instruction or follow-up"
+                placeholder="Add an instruction or queue the next task…"
+                value={message}
+                onChange={(event) => setMessage(event.target.value)}
+                maxLength={10000}
+                rows={2}
+                className="w-full rounded-lg border border-border bg-background p-2 text-xs text-foreground outline-none focus:border-accent"
+              />
+              <div className="flex flex-wrap gap-2">
+                <button
+                  disabled={busy || !message.trim() || active.status === "awaiting_user"}
+                  onClick={() => void control("steer")}
+                  className="rounded-lg border border-border bg-surface px-3 py-1 text-xs font-medium text-foreground hover:border-accent/50 disabled:opacity-40"
+                >
+                  Add instruction
+                </button>
+                <button
+                  disabled={busy || !message.trim()}
+                  onClick={() => void control("queue")}
+                  className="rounded-lg border border-border bg-surface px-3 py-1 text-xs font-medium text-foreground hover:border-accent/50 disabled:opacity-40"
+                >
+                  Queue follow-up
+                </button>
+                <button
+                  disabled={busy}
+                  onClick={() => void control("cancel")}
+                  className="rounded-lg border border-danger/35 bg-danger/10 px-3 py-1 text-xs font-medium text-danger hover:bg-danger/18 disabled:opacity-40"
+                >
+                  Cancel task
+                </button>
+              </div>
+            </div>
+          )}
+          {notice && <p role="status" className="text-xs text-accent">{notice}</p>}
+          {error && <p role="alert" className="text-xs text-danger">{error}</p>}
+        </div>
+      )}
+    </section>
   );
 }

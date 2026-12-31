@@ -23,7 +23,7 @@ function trimTrailingWhitespacePlugin() {
 export default defineConfig({
   plugins: [react(), tailwindcss(), trimTrailingWhitespacePlugin()],
   resolve: {
-    alias: { "@": path.resolve(__dirname, "./src") },
+    alias: { "@": path.resolve(import.meta.dirname, "./src") },
   },
   server: {
     proxy: {
@@ -36,5 +36,33 @@ export default defineConfig({
   build: {
     outDir: "../src/multiclaw/static",
     emptyOutDir: true,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: "react-vendor",
+              test: /node_modules[\\/](?:react|react-dom|scheduler)[\\/]/,
+            },
+            {
+              name: "assistant-ui-markdown",
+              test: /node_modules[\\/](?:@assistant-ui[\\/]react-markdown|remark|rehype|unified|micromark|mdast|hast|katex)[\\/]/,
+            },
+            {
+              name: "assistant-ui",
+              test: /node_modules[\\/](?:@assistant-ui)[\\/]/,
+            },
+            {
+              name: "ui-vendor",
+              test: /node_modules[\\/](?:@radix-ui|lucide-react|zustand|clsx|tailwind-merge)[\\/]/,
+            },
+            {
+              name: "ai-sdk",
+              test: /node_modules[\\/](?:ai|@ai-sdk|zod)[\\/]/,
+            },
+          ],
+        },
+      },
+    },
   },
 });

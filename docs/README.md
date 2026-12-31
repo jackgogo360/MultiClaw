@@ -6,6 +6,7 @@
 
 - [项目 README](../README.md)：能力、支持范围和最短开发路径。
 - [入门指南](getting-started.md)：从干净检出到 SQLite 启动、健康检查和登录准备。
+- [Web 控制台操作手册](user-manual.md)：登录、对话与 `@`/`/` 上下文工程、文件与 Diff 抽屉、Durable Plans、Team 协作与 9 栏设置实操。
 
 ## 开发
 

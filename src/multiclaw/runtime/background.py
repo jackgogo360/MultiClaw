@@ -95,6 +95,8 @@ class BackgroundRunManager:
         self._closed = False
         self._revoked: set[str] = set()
         self._admitted: set[SessionKey] = set()
+        # Optional observer for push notifications (see multiclaw.mobile.push.RunPushNotifier).
+        self.run_notifier = None
 
     def active(self, context: TenantContext) -> bool:
         return run_key(context) in self._producers
@@ -206,6 +208,8 @@ class BackgroundRunManager:
             scope = inference_scope(state.context, settings=self.settings, database=self.database, workspace_root=workspace_root)
         except ImportError:
             scope = nullcontext()
+        failed = False
+        cancelled = False
         try:
             with scope:
                 async with asyncio.timeout(max(0.001, state.control.deadline - time.monotonic())):
@@ -217,13 +221,17 @@ class BackgroundRunManager:
                             del state.events[: len(state.events) - self.max_events]
                         state.changed.set()
                         state.started.set()
+                        failed = self._observe_chunk(state.context, safe_chunk) or failed
         except asyncio.CancelledError:
+            cancelled = True
             raise
         except TimeoutError:
+            failed = True
             encoder = DataStreamEncoder()
             await self._append(state.context, encoder.error('Run time budget exceeded'))
             await self._append(state.context, encoder.finish('error'))
         except Exception as error:
+            failed = True
             logger.warning('Background run producer failed error_type=%s', type(error).__name__)
             encoder = DataStreamEncoder()
             try:
@@ -232,6 +240,8 @@ class BackgroundRunManager:
             except Exception:
                 logger.warning('Background event persistence failed')
         finally:
+            if not cancelled:
+                self._notify_finished(state.context, failed=failed)
             try:
                 await source.aclose()
             finally:
@@ -240,6 +250,34 @@ class BackgroundRunManager:
                 self._producers.pop(key, None)
                 state.changed.set()
                 self._start_queue_worker(state.context)
+
+    def _observe_chunk(self, context, chunk: str) -> bool:
+        """Forward approval requests to the run notifier; return True for error chunks."""
+        if self.run_notifier is None or not chunk.startswith('data: '):
+            return False
+        if '"tool-approval-request"' not in chunk and '"type":"error"' not in chunk:
+            return False
+        try:
+            payload = json.loads(chunk[len('data: '):].strip())
+        except ValueError:
+            return False
+        if not isinstance(payload, dict):
+            return False
+        if payload.get('type') == 'tool-approval-request':
+            try:
+                self.run_notifier.approval_requested(context, payload.get('approvalId'))
+            except Exception:
+                logger.warning('Run notifier failed on approval request')
+            return False
+        return payload.get('type') == 'error'
+
+    def _notify_finished(self, context, *, failed: bool) -> None:
+        if self.run_notifier is None:
+            return
+        try:
+            self.run_notifier.run_finished(context, failed=failed)
+        except Exception:
+            logger.warning('Run notifier failed on run finish')
 
     def _filters(self, context):
         return (

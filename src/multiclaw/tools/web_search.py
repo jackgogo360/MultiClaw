@@ -41,6 +41,8 @@ class WebSearchInvocation(ToolInvocation[WebSearchParams]):
             return _error("Query cannot be empty")
 
         target_engine = self.params.engine or self.default_engine
+        if self._get_engine(target_engine) is None:
+            return _error(f"Unknown search engine: {target_engine}")
         order = [target_engine] + [e for e in self.fallback_engines if e != target_engine]
 
         errors: list[str] = []

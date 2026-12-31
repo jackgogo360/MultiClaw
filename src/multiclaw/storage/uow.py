@@ -9,17 +9,23 @@ from multiclaw.config.settings import PlanningSettings, WorkflowSettings
 from multiclaw.storage.engine import Database
 from multiclaw.storage.repositories.auth import (
     AuthUserRepository,
+    MobilePushDeviceRepository,
+    MobileSessionRepository,
     TenantUserRepository,
     VerificationCodeRepository,
     WorkspaceRepository,
 )
+from multiclaw.storage.repositories.automations import AutomationsRepository
 from multiclaw.storage.repositories.deletions import (
     DeletionJobRepository,
     DeletionUserRepository,
     DeletionWorkflowRepository,
 )
+from multiclaw.storage.repositories.knowledge import KnowledgeRepository
 from multiclaw.storage.repositories.memory import MemoryRepository
+from multiclaw.storage.repositories.permissions import PermissionRuleRepository
 from multiclaw.storage.repositories.plans import PlanRepository
+from multiclaw.storage.repositories.preferences import TenantPreferencesRepository
 from multiclaw.storage.repositories.secrets import SecretsRepository
 from multiclaw.storage.repositories.sessions import SessionRepository
 from multiclaw.storage.repositories.workflow import WorkflowRepository
@@ -174,6 +180,8 @@ class _BaseUnitOfWork(Generic[SelfType]):
 class AuthUnitOfWork(_BaseUnitOfWork["AuthUnitOfWork"]):
     users: AuthUserRepository
     verification_codes: VerificationCodeRepository
+    mobile_sessions: MobileSessionRepository
+    mobile_push_devices: MobilePushDeviceRepository
 
     def __init__(self, database: Database, *, read_only: bool = False) -> None:
         super().__init__(database, read_only=read_only)
@@ -181,6 +189,8 @@ class AuthUnitOfWork(_BaseUnitOfWork["AuthUnitOfWork"]):
     def _bind_repositories(self) -> None:
         assert self.conn is not None
         self.users = AuthUserRepository(self.conn, self._database.dialect)
+        self.mobile_sessions = MobileSessionRepository(self.conn, self._database.dialect)
+        self.mobile_push_devices = MobilePushDeviceRepository(self.conn, self._database.dialect)
         self.verification_codes = VerificationCodeRepository(self.conn, self._database.dialect)
         self.verification_codes.attach_cleanup_registrar(self._register_after_tx_cleanup)
 
@@ -190,7 +200,11 @@ class TenantUnitOfWork(_BaseUnitOfWork["TenantUnitOfWork"]):
     workspaces: WorkspaceRepository
     sessions: SessionRepository
     memory: MemoryRepository
+    knowledge: KnowledgeRepository
+    permission_rules: PermissionRuleRepository
+    automations: AutomationsRepository
     plans: PlanRepository
+    preferences: TenantPreferencesRepository
     secrets: SecretsRepository
     workflow: WorkflowRepository
 
@@ -214,11 +228,27 @@ class TenantUnitOfWork(_BaseUnitOfWork["TenantUnitOfWork"]):
         self.workspaces = WorkspaceRepository(self.conn, self._database.dialect, self._context)
         self.sessions = SessionRepository(self.conn, self._context, self._database.dialect)
         self.memory = MemoryRepository(self.conn, self._context, self._database.dialect)
+        self.knowledge = KnowledgeRepository(self.conn, self._context, self._database.dialect)
+        self.permission_rules = PermissionRuleRepository(
+            self.conn,
+            self._context,
+            self._database.dialect,
+        )
+        self.automations = AutomationsRepository(
+            self.conn,
+            self._context,
+            self._database.dialect,
+        )
         self.plans = PlanRepository(
             self.conn,
             self._database.dialect,
             self._context,
             self._planning_settings,
+        )
+        self.preferences = TenantPreferencesRepository(
+            self.conn,
+            self._context,
+            self._database.dialect,
         )
         self.secrets = SecretsRepository(self.conn, self._database.dialect, self._context)
         self.workflow = WorkflowRepository(

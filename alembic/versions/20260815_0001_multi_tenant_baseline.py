@@ -7,6 +7,7 @@ Create Date: 2026-08-15 00:01:00.000000
 
 from __future__ import annotations
 
+import hashlib
 from typing import Sequence
 
 from alembic import op
@@ -18,6 +19,13 @@ revision = "20260815_0001"
 down_revision = None
 branch_labels = None
 depends_on = None
+
+
+def _id(name: str) -> str:
+    if op.get_context().dialect.name == "mysql" and len(name) > 64:
+        digest = hashlib.md5(name.encode("utf-8")).hexdigest()[:4]
+        return f"{name[:59]}_{digest}"
+    return name
 
 
 def _table_kwargs() -> dict[str, str]:
@@ -90,13 +98,13 @@ def _create_indexes() -> None:
         unique=False,
     )
     op.create_index(
-        "ix_tool_executions_tenant_id_workspace_id_session_id_run_id_approval_id",
+        _id("ix_tool_executions_tenant_id_workspace_id_session_id_run_id_approval_id"),
         "tool_executions",
         ["tenant_id", "workspace_id", "session_id", "run_id", "approval_id"],
         unique=False,
     )
     op.create_index(
-        "ix_execution_checkpoints_tenant_id_workspace_id_session_id_run_id",
+        _id("ix_execution_checkpoints_tenant_id_workspace_id_session_id_run_id"),
         "execution_checkpoints",
         ["tenant_id", "workspace_id", "session_id", "run_id"],
         unique=False,
@@ -224,7 +232,7 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(
             ["tenant_id", "workspace_id", "session_id"],
             ["chat_sessions.tenant_id", "chat_sessions.workspace_id", "chat_sessions.id"],
-            name="fk_memory_entries_tenant_id_workspace_id_session_id_chat_sessions",
+            name=_id("fk_memory_entries_tenant_id_workspace_id_session_id_chat_sessions"),
             ondelete="RESTRICT",
             onupdate="RESTRICT",
         ),
@@ -304,7 +312,7 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(
             ["tenant_id", "workspace_id", "session_id", "run_id"],
             ["agent_runs.tenant_id", "agent_runs.workspace_id", "agent_runs.session_id", "agent_runs.run_id"],
-            name="fk_approval_requests_tenant_id_workspace_id_session_id_run_id_agent_runs",
+            name=_id("fk_approval_requests_tenant_id_workspace_id_session_id_run_id_agent_runs"),
             ondelete="RESTRICT",
             onupdate="RESTRICT",
         ),
@@ -316,7 +324,7 @@ def upgrade() -> None:
             "session_id",
             "run_id",
             "approval_id",
-            name="uq_approval_requests_tenant_id_workspace_id_session_id_run_id_approval_id",
+            name=_id("uq_approval_requests_tenant_id_workspace_id_session_id_run_id_approval_id"),
         ),
         sa.UniqueConstraint(
             "tenant_id",
@@ -324,7 +332,7 @@ def upgrade() -> None:
             "session_id",
             "run_id",
             "tool_call_id",
-            name="uq_approval_requests_tenant_id_workspace_id_session_id_run_id_tool_call_id",
+            name=_id("uq_approval_requests_tenant_id_workspace_id_session_id_run_id_tool_call_id"),
         ),
         **_table_kwargs(),
     )
@@ -369,7 +377,7 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(
             ["tenant_id", "workspace_id", "session_id", "run_id"],
             ["agent_runs.tenant_id", "agent_runs.workspace_id", "agent_runs.session_id", "agent_runs.run_id"],
-            name="fk_tool_executions_tenant_id_workspace_id_session_id_run_id_agent_runs",
+            name=_id("fk_tool_executions_tenant_id_workspace_id_session_id_run_id_agent_runs"),
             ondelete="RESTRICT",
             onupdate="RESTRICT",
         ),
@@ -382,7 +390,7 @@ def upgrade() -> None:
                 "approval_requests.run_id",
                 "approval_requests.approval_id",
             ],
-            name="fk_tool_executions_tenant_id_workspace_id_session_id_run_id_approval_id_approval_requests",
+            name=_id("fk_tool_executions_tenant_id_workspace_id_session_id_run_id_approval_id_approval_requests"),
             ondelete="RESTRICT",
             onupdate="RESTRICT",
         ),
@@ -394,7 +402,7 @@ def upgrade() -> None:
             "session_id",
             "run_id",
             "execution_id",
-            name="uq_tool_executions_tenant_id_workspace_id_session_id_run_id_execution_id",
+            name=_id("uq_tool_executions_tenant_id_workspace_id_session_id_run_id_execution_id"),
         ),
         sa.UniqueConstraint(
             "tenant_id",
@@ -402,7 +410,7 @@ def upgrade() -> None:
             "session_id",
             "run_id",
             "tool_call_id",
-            name="uq_tool_executions_tenant_id_workspace_id_session_id_run_id_tool_call_id",
+            name=_id("uq_tool_executions_tenant_id_workspace_id_session_id_run_id_tool_call_id"),
         ),
         **_table_kwargs(),
     )
@@ -425,7 +433,7 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(
             ["tenant_id", "workspace_id", "session_id", "run_id"],
             ["agent_runs.tenant_id", "agent_runs.workspace_id", "agent_runs.session_id", "agent_runs.run_id"],
-            name="fk_execution_checkpoints_tenant_id_workspace_id_session_id_run_id_agent_runs",
+            name=_id("fk_execution_checkpoints_tenant_id_workspace_id_session_id_run_id_agent_runs"),
             ondelete="RESTRICT",
             onupdate="RESTRICT",
         ),
@@ -438,7 +446,7 @@ def upgrade() -> None:
                 "approval_requests.run_id",
                 "approval_requests.approval_id",
             ],
-            name="fk_execution_checkpoints_tenant_id_workspace_id_session_id_run_id_approval_id_approval_requests",
+            name=_id("fk_execution_checkpoints_tenant_id_workspace_id_session_id_run_id_approval_id_approval_requests"),
             ondelete="RESTRICT",
             onupdate="RESTRICT",
         ),
@@ -451,7 +459,7 @@ def upgrade() -> None:
                 "tool_executions.run_id",
                 "tool_executions.execution_id",
             ],
-            name="fk_execution_checkpoints_tenant_id_workspace_id_session_id_run_id_execution_id_tool_executions",
+            name=_id("fk_execution_checkpoints_tenant_id_workspace_id_session_id_run_id_execution_id_tool_executions"),
             ondelete="RESTRICT",
             onupdate="RESTRICT",
         ),
@@ -467,7 +475,7 @@ def upgrade() -> None:
             "session_id",
             "run_id",
             "checkpoint_seq",
-            name="uq_execution_checkpoints_tenant_id_workspace_id_session_id_run_id_checkpoint_seq",
+            name=_id("uq_execution_checkpoints_tenant_id_workspace_id_session_id_run_id_checkpoint_seq"),
         ),
         **_table_kwargs(),
     )
@@ -484,7 +492,11 @@ def upgrade() -> None:
         sa.Column("format_version", sa.Integer(), nullable=False),
         sa.Column("algorithm", sa.String(length=32), nullable=False),
         sa.Column("key_version", sa.Integer(), nullable=False),
-        sa.Column("nonce", sa.LargeBinary(length=12), nullable=False),
+        sa.Column(
+            "nonce",
+            sa.LargeBinary(length=12).with_variant(mysql.VARBINARY(12), "mysql"),
+            nullable=False,
+        ),
         sa.Column("ciphertext", sa.LargeBinary(), nullable=False),
         sa.Column("created_at", sa.BigInteger(), nullable=False),
         sa.Column("updated_at", sa.BigInteger(), nullable=False),
@@ -521,7 +533,7 @@ def upgrade() -> None:
             "provider_kind",
             "provider_name",
             "secret_name",
-            name="uq_user_secrets_tenant_id_provider_kind_provider_name_secret_name",
+            name=_id("uq_user_secrets_tenant_id_provider_kind_provider_name_secret_name"),
         ),
         sa.UniqueConstraint(
             "key_provider_name",
@@ -563,7 +575,7 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(
             ["tenant_id", "workspace_id", "session_id", "run_id"],
             ["agent_runs.tenant_id", "agent_runs.workspace_id", "agent_runs.session_id", "agent_runs.run_id"],
-            name="fk_audit_logs_tenant_id_workspace_id_session_id_run_id_agent_runs",
+            name=_id("fk_audit_logs_tenant_id_workspace_id_session_id_run_id_agent_runs"),
             ondelete="RESTRICT",
             onupdate="RESTRICT",
         ),
@@ -576,7 +588,7 @@ def upgrade() -> None:
                 "approval_requests.run_id",
                 "approval_requests.approval_id",
             ],
-            name="fk_audit_logs_tenant_id_workspace_id_session_id_run_id_approval_id_approval_requests",
+            name=_id("fk_audit_logs_tenant_id_workspace_id_session_id_run_id_approval_id_approval_requests"),
             ondelete="RESTRICT",
             onupdate="RESTRICT",
         ),
@@ -589,7 +601,7 @@ def upgrade() -> None:
                 "tool_executions.run_id",
                 "tool_executions.execution_id",
             ],
-            name="fk_audit_logs_tenant_id_workspace_id_session_id_run_id_execution_id_tool_executions",
+            name=_id("fk_audit_logs_tenant_id_workspace_id_session_id_run_id_execution_id_tool_executions"),
             ondelete="RESTRICT",
             onupdate="RESTRICT",
         ),

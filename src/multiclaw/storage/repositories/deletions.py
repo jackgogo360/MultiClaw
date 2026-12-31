@@ -26,6 +26,8 @@ from multiclaw.storage.schema import (
     tool_executions,
     user_secrets,
     users,
+    mobile_push_devices,
+    mobile_sessions,
     verification_codes,
     workspaces,
 )
@@ -677,8 +679,30 @@ class DeletionJobRepository(_ScopedDeletionRepository):
         for table in (agent_plan_decisions, agent_plan_step_dependencies, agent_plan_steps, agent_plan_versions, agent_plans):
             await self._conn.execute(delete(table).where(table.c.tenant_id == scoped_tenant_id))
         await self._conn.execute(delete(memory_entries).where(memory_entries.c.tenant_id == scoped_tenant_id))
+        from multiclaw.storage.schema import (
+            knowledge_chunks,
+            knowledge_collections,
+            knowledge_documents,
+            notification_channels,
+            permission_rules,
+            scheduled_triggers,
+            trigger_deliveries,
+            webhook_triggers,
+        )
+        await self._conn.execute(delete(trigger_deliveries).where(trigger_deliveries.c.tenant_id == scoped_tenant_id))
+        await self._conn.execute(delete(scheduled_triggers).where(scheduled_triggers.c.tenant_id == scoped_tenant_id))
+        await self._conn.execute(delete(webhook_triggers).where(webhook_triggers.c.tenant_id == scoped_tenant_id))
+        await self._conn.execute(delete(notification_channels).where(notification_channels.c.tenant_id == scoped_tenant_id))
+        await self._conn.execute(delete(permission_rules).where(permission_rules.c.tenant_id == scoped_tenant_id))
         await self._conn.execute(delete(chat_sessions).where(chat_sessions.c.tenant_id == scoped_tenant_id))
         await self._conn.execute(delete(user_secrets).where(user_secrets.c.tenant_id == scoped_tenant_id))
+        from multiclaw.storage.schema import tenant_preferences
+        await self._conn.execute(delete(tenant_preferences).where(tenant_preferences.c.tenant_id == scoped_tenant_id))
+        await self._conn.execute(delete(knowledge_chunks).where(knowledge_chunks.c.tenant_id == scoped_tenant_id))
+        await self._conn.execute(delete(knowledge_documents).where(knowledge_documents.c.tenant_id == scoped_tenant_id))
+        await self._conn.execute(delete(knowledge_collections).where(knowledge_collections.c.tenant_id == scoped_tenant_id))
+        await self._conn.execute(delete(mobile_push_devices).where(mobile_push_devices.c.user_id == scoped_tenant_id))
+        await self._conn.execute(delete(mobile_sessions).where(mobile_sessions.c.user_id == scoped_tenant_id))
         await self._conn.execute(delete(workspaces).where(workspaces.c.tenant_id == scoped_tenant_id))
         await self._conn.execute(
             delete(verification_codes).where(

@@ -28,6 +28,7 @@ REQUIRED_FILES = (
     "docs/sandbox-deployment.md",
     "docs/durable-plans.md",
     "docs/collaboration.md",
+    "docs/user-manual.md",
     "frontend/README.md",
 )
 

@@ -31,13 +31,17 @@ npm run build
 
 ## 目录约定
 
-- `src/components/assistant-ui/`：assistant-ui 消息、线程和工具渲染。
-- `src/components/chat/`：聊天视图。
-- `src/components/session/`：会话加载、切换和列表。
+- `src/components/assistant-ui/`：assistant-ui 消息、线程、引导起步卡片、浮动输入区、`@`/`/` 上下文选择器与工具渲染。
+- `src/components/chat/`：工作区顶栏、后台任务与 Trace 面板、协作面板、文件/Git Diff/Artifact 抽屉。
+- `src/components/layout/`：响应式侧边栏外壳与底部操作入口。
+- `src/components/help/`：内置中英双语操作手册弹窗（`ManualModal`）。
+- `src/components/ui/`：统一 SVG 图标原语与 MultiClaw 标识。
+- `src/components/session/`：会话加载、切换、搜索与列表。
 - `src/components/plan/`：计划卡片、版本选择、步骤状态、批准/拒绝/修订和运行控制。
 - `src/components/approval/`：工具审批交互。
 - `src/components/login/`：邮箱验证码登录。
-- `src/components/settings/`：Secret 和账号删除设置。
+- `src/components/settings/`：双栏 9 栏设置中心（Secrets、Models、Instructions、Tools & MCP、Memory & RAG、Permissions、Audit Log、Usage、Deletion）。
+- `src/components/automations/`：Cron 触发器、Webhook 与通知渠道管理弹窗。
 - `src/lib/api.ts`：HTTP 请求、CSRF 和响应错误边界。
 - `src/lib/plan-store.ts`：按会话加载计划、处理流式通知并刷新持久化状态。
 - `src/lib/auth-context.tsx`：认证状态生命周期。
@@ -45,6 +49,6 @@ npm run build
 
 优先复用现有组件、store 和 `@/` 路径别名。认证请求必须携带 cookie；变更请求通过 `src/lib/security.ts` 获取并发送双提交 CSRF token。
 
-更多后端/前端联调、日志、静态资源和提交要求见[开发指南](../docs/development.md)与[贡献指南](../CONTRIBUTING.md)。
+更多后端/前端联调、日志、静态资源和提交要求见[开发指南](../docs/development.md)与[贡献指南](../CONTRIBUTING.md)；控制台交互使用说明见[Web 控制台操作手册](../docs/user-manual.md)。
 
 计划入口与后端模式配置见 [Durable Plans 指南](../docs/durable-plans.md)。工具审批与计划审批分别处理；会话切换或页面刷新后通过作用域 API 重建计划状态。

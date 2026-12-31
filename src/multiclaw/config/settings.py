@@ -32,8 +32,10 @@ class AppSettings(BaseModel):
         default_factory=lambda: [
             "http://localhost",
             "http://localhost:5173",
+            "http://localhost:15800",
             "http://127.0.0.1",
             "http://127.0.0.1:5173",
+            "http://127.0.0.1:15800",
             "http://testserver",
         ]
     )
@@ -134,6 +136,10 @@ class LLMProviderSettings(BaseModel):
 class LLMSettings(BaseModel):
     default_provider: str = "openai"
     default_model: str = "gpt-4o"
+    fallback_models: list[str] = Field(default_factory=list)
+    prompt_caching_enabled: bool = True
+    embedding_provider: str = ""
+    embedding_model: str = "text-embedding-3-small"
     providers: dict[str, dict[str, str]] = {}
     capability_tags: dict[str, list[str]] = {}
     model_providers: dict[str, str] = Field(default_factory=dict)
@@ -153,6 +159,8 @@ class MemorySettings(BaseModel):
     progressive_context_enabled: bool = False
     context_response_reserve_tokens: int = Field(default=4096, ge=256)
     context_l1_ratio: float = Field(default=0.6, gt=0.0, lt=1.0)
+    auto_distill_enabled: bool = True
+    llm_distill_enabled: bool = True
 
 
 class SandboxProfileNames(BaseModel):
@@ -166,14 +174,19 @@ class MacOSSandboxSettings(BaseModel):
 
 
 class LinuxSandboxSettings(BaseModel):
+    backend: Literal["auto", "nsjail", "container"] = "auto"
     nsjail_path: str = "/usr/bin/nsjail"
     nsjail_config_dir: str = ""
+    container_binary: str = "docker"
+    container_image: str = "python:3.12-slim"
 
 
 class SandboxSettings(BaseModel):
     mode: Literal["auto", "host_unsafe_dev_only"] = "auto"
     backend_probe_on_startup: bool = True
     unsafe_fallback_requires_debug: Literal[True] = True
+    network_mode: Literal["disabled", "allowlist", "inherit"] = "disabled"
+    allowed_egress_domains: list[str] = Field(default_factory=list)
     write_protected_workspace_paths: list[str] = Field(default_factory=lambda: [".git"])
     read_hidden_workspace_paths: list[str] = Field(default_factory=lambda: [".env", ".env.*"])
     profiles: SandboxProfileNames = Field(default_factory=SandboxProfileNames)
@@ -302,6 +315,26 @@ class ResendSettings(BaseModel):
     mock: bool = False
 
 
+class MobileSettings(BaseModel):
+    """Native mobile client options.
+
+    Push delivery goes through the Expo push service, which relays to APNs/FCM.
+    It is off by default because it sends (desensitized) notifications to a
+    third-party endpoint.
+    """
+
+    push_enabled: bool = False
+    expo_push_url: str = "https://exp.host/--/api/v2/push/send"
+    expo_access_token: str = ""
+
+
+class ObservabilitySettings(BaseModel):
+    prometheus_enabled: bool = True
+    metrics_token: str = ""
+    otlp_endpoint: str = ""
+    service_name: str = "multiclaw"
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="MULTICLAW_",
@@ -331,6 +364,8 @@ class Settings(BaseSettings):
     brevo: BrevoSettings = Field(default_factory=BrevoSettings)
     resend: ResendSettings = Field(default_factory=ResendSettings)
     mcp: McpSettings = Field(default_factory=McpSettings)
+    mobile: MobileSettings = Field(default_factory=MobileSettings)
+    observability: ObservabilitySettings = Field(default_factory=ObservabilitySettings)
 
     def __init__(self, _config_file: str | None = None, **kwargs: Any):
         config_path = Path(_config_file) if _config_file else Path("multiclaw.toml")
@@ -439,4 +474,6 @@ class Settings(BaseSettings):
             result["resend"] = data["resend"]
         if "mcp" in data:
             result["mcp"] = data["mcp"]
+        if "observability" in data:
+            result["observability"] = data["observability"]
         return result

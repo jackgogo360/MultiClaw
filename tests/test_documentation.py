@@ -29,6 +29,7 @@ REQUIRED_FILES = (
     "docs/troubleshooting.md",
     "docs/multi-tenant-operations.md",
     "docs/sandbox-deployment.md",
+    "docs/user-manual.md",
     "frontend/README.md",
 )
 

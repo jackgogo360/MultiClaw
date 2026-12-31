@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { ApiError, approveApi, type ApprovalRecord } from "@/lib/api";
+import { ApiError, approveApi, type ApprovalRecord, type RememberScope } from "@/lib/api";
+import { ShieldIcon } from "@/components/ui/Icons";
 
 export interface ApprovalToolUIProps {
   approvalId?: string;
@@ -78,7 +79,7 @@ export function ApprovalToolUI({
     };
   }, [approvalId]);
 
-  const submitDecision = async (approved: boolean) => {
+  const submitDecision = async (approved: boolean, rememberScope: RememberScope = "once") => {
     if (!approvalId) {
       setError("Approval request id is missing.");
       return;
@@ -93,6 +94,7 @@ export function ApprovalToolUI({
         approvalId,
         approved,
         currentApproval.version,
+        rememberScope,
       );
       setApproval(result);
       respondToApproval?.({ approved });
@@ -126,32 +128,21 @@ export function ApprovalToolUI({
   const expired = approval?.status === "expired";
 
   return (
-    <div className="my-2 max-w-md rounded-lg border border-accent/20 bg-surface p-4 shadow-sm">
-      <div className="mb-2 flex items-start gap-3">
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-accent/30 bg-accent/10 text-accent">
-          <svg
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-          </svg>
+    <div className="my-2.5 max-w-md rounded-xl border border-accent/30 bg-elevated/90 p-4 shadow-lg">
+      <div className="mb-3 flex items-start gap-3">
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-accent/35 bg-accent/12 text-accent">
+          <ShieldIcon size={16} />
         </div>
         <div className="min-w-0 flex-1">
-          <span className="block text-[10px] font-semibold uppercase tracking-wider text-accent/80">
+          <span className="block text-[10px] font-semibold uppercase tracking-wider text-accent">
             Approval Required
           </span>
-          <span className="font-mono text-sm font-medium tracking-tight">
+          <span className="font-mono text-sm font-semibold tracking-tight text-foreground">
             {toolName}
           </span>
           {approval ? (
-            <div className="mt-1 text-xs text-muted-foreground">
-              Status: {approval.status} · version {approval.version}
+            <div className="mt-0.5 text-[11px] text-muted-foreground">
+              Status: {approval.status} · v{approval.version}
             </div>
           ) : null}
         </div>
@@ -164,17 +155,17 @@ export function ApprovalToolUI({
         </button>
       </div>
 
-      <details className="mb-3 rounded border border-border">
-        <summary className="cursor-pointer select-none bg-elevated px-3 py-1.5 text-xs text-muted-foreground">
+      <details className="mb-3 overflow-hidden rounded-lg border border-border">
+        <summary className="cursor-pointer select-none bg-surface px-3 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground">
           Raw params
         </summary>
-        <pre className="max-h-[120px] overflow-y-auto break-all whitespace-pre-wrap bg-background p-3 font-mono text-xs text-muted-foreground">
+        <pre className="max-h-[140px] overflow-y-auto break-all whitespace-pre-wrap bg-background p-3 font-mono text-xs text-muted-foreground">
           {JSON.stringify(args, null, 2)}
         </pre>
       </details>
 
       {error ? (
-        <div className="mb-3 rounded-lg border border-danger/25 bg-danger/10 px-3 py-2 text-sm text-danger">
+        <div className="mb-3 rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-danger">
           {error}
         </div>
       ) : null}
@@ -190,27 +181,49 @@ export function ApprovalToolUI({
           }
         >
           {approval?.status === "approved"
-            ? "Approved"
+            ? approval.remembered_rule_id
+              ? "Approved (rule saved)"
+              : "Approved"
             : approval?.status === "rejected"
               ? "Rejected"
               : "Expired"}
         </div>
       ) : (
-        <div className="flex gap-2">
-          <button
-            className="flex-1 rounded-lg bg-accent py-2 text-sm font-medium text-background hover:brightness-110 disabled:opacity-50"
-            onClick={() => void submitDecision(true)}
-            disabled={busy}
-          >
-            Approve
-          </button>
-          <button
-            className="flex-1 rounded-lg border border-border bg-elevated py-2 text-sm font-medium text-muted-foreground hover:border-danger hover:bg-danger/10 hover:text-danger disabled:opacity-50"
-            onClick={() => void submitDecision(false)}
-            disabled={busy}
-          >
-            Reject
-          </button>
+        <div className="space-y-2">
+          <div className="flex gap-2">
+            <button
+              className="flex-1 rounded-lg bg-accent py-2 text-xs font-semibold text-background transition-all hover:brightness-110 disabled:opacity-50"
+              onClick={() => void submitDecision(true, "once")}
+              disabled={busy}
+            >
+              Approve
+            </button>
+            <button
+              className="flex-1 rounded-lg border border-border bg-surface py-2 text-xs font-semibold text-muted-foreground transition-colors hover:border-danger hover:bg-danger/10 hover:text-danger disabled:opacity-50"
+              onClick={() => void submitDecision(false, "once")}
+              disabled={busy}
+            >
+              Reject
+            </button>
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              className="flex-1 rounded-lg border border-border bg-input px-2 py-1.5 text-[11px] font-medium text-foreground transition-colors hover:border-accent/60 disabled:opacity-50"
+              onClick={() => void submitDecision(true, "session")}
+              disabled={busy}
+            >
+              Allow in Session
+            </button>
+            <button
+              type="button"
+              className="flex-1 rounded-lg border border-border bg-input px-2 py-1.5 text-[11px] font-medium text-foreground transition-colors hover:border-accent/60 disabled:opacity-50"
+              onClick={() => void submitDecision(true, "workspace")}
+              disabled={busy}
+            >
+              Allow in Workspace
+            </button>
+          </div>
         </div>
       )}
     </div>

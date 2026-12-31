@@ -96,12 +96,16 @@ from multiclaw.api.approvals import router as approvals_router
 from multiclaw.api.chat import router as chat_router
 from multiclaw.api.health import router as health_router
 from multiclaw.api.plans import router as plans_router
+from multiclaw.api.preferences import router as preferences_router
 from multiclaw.api.runs import router as runs_router
 from multiclaw.api.secrets import router as secrets_router
 from multiclaw.api.sessions import router as sessions_router
 from multiclaw.auth.cleanup import AuthCleanupWorker
 from multiclaw.auth.middleware import AuthMiddleware
 from multiclaw.auth.models import build_auth_runtime
+from multiclaw.auth.mobile import public_router as mobile_public_router
+from multiclaw.auth.mobile import router as mobile_auth_router
+from multiclaw.mobile.devices import router as mobile_devices_router
 from multiclaw.auth.router import router as auth_router
 from multiclaw.config import Settings
 from multiclaw.deletion.service import DeletionService
@@ -527,6 +531,8 @@ async def lifespan(app: FastAPI):
     deletion_task: asyncio.Task | None = None
     auth_cleanup_stop: asyncio.Event | None = None
     auth_cleanup_task: asyncio.Task | None = None
+    trigger_stop: asyncio.Event | None = None
+    trigger_task: asyncio.Task | None = None
     collaboration = None
     evolution = None
     collaboration_stop = asyncio.Event()
@@ -594,8 +600,12 @@ async def lifespan(app: FastAPI):
                         pass
 
             collaboration_task = asyncio.create_task(collaboration_loop())
+        obs_settings = getattr(runtime_factory.settings, "observability", None)
         app.state.operational_metrics = OperationalMetrics()
-        app.state.trace_sink = TraceEventSink()
+        app.state.trace_sink = TraceEventSink(
+            otlp_endpoint=str(getattr(obs_settings, "otlp_endpoint", "") or ""),
+            service_name=str(getattr(obs_settings, "service_name", "multiclaw") or "multiclaw"),
+        )
         app.state.secret_resolver = getattr(runtime_factory, "secret_resolver", None)
         app.state.secret_keyring = getattr(app.state.secret_resolver, "_keyring", None)
         app.state.secret_credential_tester = (
@@ -609,6 +619,21 @@ async def lifespan(app: FastAPI):
         app.state.sandbox_readiness = readiness
         app.state.workspace_root = runtime_factory.workspace_resolver.root
         app.state.sandbox_startup_events = startup_events
+        if not getattr(readiness, "ready", True):
+            unavailable_profiles = [
+                name for name, ok in getattr(readiness, "profiles", {}).items() if not ok
+            ]
+            raw_reason = str(getattr(getattr(readiness, "probe", None), "reason", "") or "unavailable")
+            safe_reason = _sanitize_public_reason(
+                raw_reason,
+                workspace_root=runtime_factory.workspace_resolver.root,
+            ) or "unavailable"
+            logger.warning(
+                "Sandbox backend %r not ready (%s); unavailable profiles=%s",
+                getattr(readiness, "backend_name", "unknown"),
+                safe_reason,
+                unavailable_profiles,
+            )
         app.state.auth_forced_code = None
         deletion_service = DeletionService(
             database=runtime_factory.database,
@@ -623,12 +648,42 @@ async def lifespan(app: FastAPI):
         )
         app.state.deletion_service = deletion_service
         app.state.deletion_worker = deletion_worker
+        from multiclaw.automations.channels import NotificationDispatcher
+        from multiclaw.automations.worker import TriggerSchedulerWorker
+
+        from multiclaw.mobile.push import MobilePushService, RunPushNotifier
+
+        mobile_push = MobilePushService(
+            database=runtime_factory.database,
+            settings=runtime_factory.settings.mobile,
+            keyring=app.state.secret_keyring,
+        )
+        app.state.mobile_push = mobile_push
+        app.state.background_runs.run_notifier = RunPushNotifier(
+            mobile_push,
+            database=runtime_factory.database,
+            settings=runtime_factory.settings,
+        )
+        notification_dispatcher = NotificationDispatcher(
+            database=runtime_factory.database,
+            secret_keyring=app.state.secret_keyring,
+            mobile_push=mobile_push,
+        )
+        trigger_scheduler = TriggerSchedulerWorker(
+            database=runtime_factory.database,
+            settings=runtime_factory.settings,
+            runtime_pool=runtime_pool,
+            notifier=notification_dispatcher,
+        )
+        app.state.notification_dispatcher = notification_dispatcher
+        app.state.trigger_scheduler = trigger_scheduler
         if hasattr(runtime_factory.database, "dialect") and hasattr(runtime_factory.database, "connect"):
             async with runtime_factory.database.connect():
                 pass
             recovery_stop = asyncio.Event()
             deletion_stop = asyncio.Event()
             auth_cleanup_stop = asyncio.Event()
+            trigger_stop = asyncio.Event()
 
             async def recovery_loop() -> None:
                 async with observability_scope(
@@ -685,6 +740,18 @@ async def lifespan(app: FastAPI):
                             continue
 
             auth_cleanup_task = asyncio.create_task(auth_cleanup_loop())
+
+            async def trigger_loop() -> None:
+                async with observability_scope(
+                    metrics=app.state.operational_metrics,
+                    trace_sink=app.state.trace_sink,
+                ):
+                    await trigger_scheduler.run_until_stopped(
+                        stop_event=trigger_stop,
+                        interval_seconds=5.0,
+                    )
+
+            trigger_task = asyncio.create_task(trigger_loop())
     except BaseException as primary:
         try:
             collaboration_stop.set()
@@ -702,6 +769,8 @@ async def lifespan(app: FastAPI):
                 deletion_stop.set()
             if auth_cleanup_stop is not None:
                 auth_cleanup_stop.set()
+            if trigger_stop is not None:
+                trigger_stop.set()
             if recovery_task is not None:
                 try:
                     await recovery_task
@@ -717,6 +786,11 @@ async def lifespan(app: FastAPI):
                     await auth_cleanup_task
                 except BaseException as error:
                     _note_startup_cleanup_error(primary, "auth_cleanup.await", error)
+            if trigger_task is not None:
+                try:
+                    await trigger_task
+                except BaseException as error:
+                    _note_startup_cleanup_error(primary, "trigger_scheduler.await", error)
             if auth_runtime is not None:
                 try:
                     await auth_runtime.close()
@@ -759,12 +833,21 @@ async def lifespan(app: FastAPI):
             except BaseException as error:
                 primary = error
 
+        mobile_push = getattr(app.state, "mobile_push", None)
+        if mobile_push is not None:
+            try:
+                await mobile_push.close()
+            except BaseException as error:
+                primary = error
+
         if recovery_stop is not None:
             recovery_stop.set()
         if deletion_stop is not None:
             deletion_stop.set()
         if auth_cleanup_stop is not None:
             auth_cleanup_stop.set()
+        if trigger_stop is not None:
+            trigger_stop.set()
         if recovery_task is not None:
             try:
                 await recovery_task
@@ -778,6 +861,11 @@ async def lifespan(app: FastAPI):
         if auth_cleanup_task is not None:
             try:
                 await auth_cleanup_task
+            except BaseException as error:
+                primary = error if primary is None else primary
+        if trigger_task is not None:
+            try:
+                await trigger_task
             except BaseException as error:
                 primary = error if primary is None else primary
 
@@ -813,6 +901,10 @@ app = FastAPI(title="MultiClaw", lifespan=lifespan)
 app.add_middleware(AuthMiddleware)
 app.include_router(auth_router)
 app.include_router(auth_router, prefix="/api")
+app.include_router(mobile_auth_router)
+app.include_router(mobile_auth_router, prefix="/api")
+app.include_router(mobile_public_router, prefix="/api")
+app.include_router(mobile_devices_router, prefix="/api")
 app.include_router(account_router)
 app.include_router(health_router)
 app.include_router(approvals_router)
@@ -820,11 +912,20 @@ app.include_router(sessions_router)
 app.include_router(chat_router)
 app.include_router(secrets_router)
 app.include_router(plans_router)
+app.include_router(preferences_router)
 app.include_router(runs_router)
+from multiclaw.api.knowledge import router as knowledge_router
+app.include_router(knowledge_router)
+from multiclaw.api.permissions import router as permissions_router
+app.include_router(permissions_router)
 from multiclaw.api.collaboration import router as collaboration_router
 app.include_router(collaboration_router)
 from multiclaw.api.evolution import router as evolution_router
 app.include_router(evolution_router)
+from multiclaw.api.automations import router as automations_router
+app.include_router(automations_router)
+from multiclaw.api.workspace import router as workspace_router
+app.include_router(workspace_router)
 
 
 def _runtime_error_response(retry_after_seconds: int) -> JSONResponse:

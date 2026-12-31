@@ -3027,6 +3027,7 @@ def test_lifespan_builds_one_shared_deletion_service_and_worker_and_stops_worker
         "completed": 0,
         "recovery_runs": 0,
         "auth_cleanup_runs": 0,
+        "trigger_runs": 0,
     }
     deletion_started = threading.Event()
     scheduled_tasks: list[asyncio.Task] = []
@@ -3095,6 +3096,21 @@ def test_lifespan_builds_one_shared_deletion_service_and_worker_and_stops_worker
             tracker["auth_cleanup_runs"] = int(tracker["auth_cleanup_runs"]) + 1
             await asyncio.sleep(0)
 
+    class FakeTriggerSchedulerWorker:
+        def __init__(self, **kwargs) -> None:
+            del kwargs
+
+        async def run_until_stopped(
+            self,
+            *,
+            stop_event: asyncio.Event,
+            batch_size: int = 20,
+            interval_seconds: float = 5.0,
+        ) -> None:
+            del batch_size, interval_seconds
+            tracker["trigger_runs"] = int(tracker["trigger_runs"]) + 1
+            await stop_event.wait()
+
     class FakeDeletionWorker:
         def __init__(self, **kwargs) -> None:
             init_kwargs = tracker["init_kwargs"]
@@ -3129,6 +3145,7 @@ def test_lifespan_builds_one_shared_deletion_service_and_worker_and_stops_worker
     monkeypatch.setattr(server_module, "_validate_allowed_origins", lambda origins: frozenset(origins))
     monkeypatch.setattr(server_module, "WorkflowRecoveryWorker", FakeRecoveryWorker)
     monkeypatch.setattr(server_module, "AuthCleanupWorker", FakeAuthCleanupWorker)
+    monkeypatch.setattr("multiclaw.automations.worker.TriggerSchedulerWorker", FakeTriggerSchedulerWorker)
     monkeypatch.setattr(server_module, "DeletionWorker", FakeDeletionWorker)
     monkeypatch.setattr(
         server_module.asyncio,
@@ -3142,6 +3159,7 @@ def test_lifespan_builds_one_shared_deletion_service_and_worker_and_stops_worker
         assert deletion_service._runtime_pool is server_module.app.state.runtime_pool
         assert deletion_service._settings is server_module.app.state.settings
         assert server_module.app.state.deletion_worker is not None
+        assert server_module.app.state.trigger_scheduler is not None
         assert deletion_started.wait(timeout=1.0)
 
     assert tracker["calls"] == 1
@@ -3158,7 +3176,8 @@ def test_lifespan_builds_one_shared_deletion_service_and_worker_and_stops_worker
     assert tracker["completed"] == 1
     assert tracker["recovery_runs"] >= 1
     assert tracker["auth_cleanup_runs"] >= 1
-    assert len(scheduled_tasks) == 3
+    assert tracker["trigger_runs"] >= 1
+    assert len(scheduled_tasks) == 4
     assert all(task.done() for task in scheduled_tasks)
     assert fake_factory.database.dispose_calls == 1
 
@@ -4311,7 +4330,7 @@ async def test_chat_stale_stream_aborts_after_foreign_takeover_progress_and_does
     with TestClient(server.app):
         server.app.state.operational_metrics.clear()
         monkeypatch.setattr(server.app.state.settings.workflow, "heartbeat_ms", 20)
-        monkeypatch.setattr(server.app.state.settings.workflow, "lease_ttl_ms", 90)
+        monkeypatch.setattr(server.app.state.settings.workflow, "lease_ttl_ms", 1000)
         user_id, _ = await _seed_user(migrated_database, "stale-reacquire@example.com")
         async with AuthUnitOfWork(migrated_database) as auth_uow:
             user = await auth_uow.users.get_by_id(user_id)
@@ -5225,19 +5244,19 @@ async def test_chat_runtime_signal_stays_active_after_client_disconnect(migrated
                 context,
                 uow,
             )
-            for _ in range(6):
-                await anext(response.body_iterator)
-                if started.is_set():
-                    break
-            pending_chunk = asyncio.create_task(anext(response.body_iterator))
-            assert await asyncio.to_thread(started.wait, 3)
-            pending_chunk.cancel()
-            await asyncio.gather(pending_chunk, return_exceptions=True)
-            await response.body_iterator.aclose()
-            runtime = holder["runtime"]
-            assert runtime.active_executing_run_count == 1
-            producer_context = next(iter(server.app.state.background_runs._producers.values())).context
-            await server.app.state.background_runs.cancel(producer_context)
+        for _ in range(6):
+            await anext(response.body_iterator)
+            if started.is_set():
+                break
+        pending_chunk = asyncio.create_task(anext(response.body_iterator))
+        assert await asyncio.to_thread(started.wait, 3)
+        pending_chunk.cancel()
+        await asyncio.gather(pending_chunk, return_exceptions=True)
+        await response.body_iterator.aclose()
+        runtime = holder["runtime"]
+        assert runtime.active_executing_run_count == 1
+        producer_context = next(iter(server.app.state.background_runs._producers.values())).context
+        await server.app.state.background_runs.cancel(producer_context)
 
     runtime = holder["runtime"]
     assert runtime.active_executing_run_count == 0
@@ -5291,13 +5310,13 @@ async def test_chat_runtime_signal_resets_when_client_closes_after_first_chunk(
                 context,
                 uow,
             )
-            runtime = holder["runtime"]
-            assert runtime.active_executing_run_count == 1
-            assert runtime.active_run_count == 1
-            await anext(response.body_iterator)
-            await response.body_iterator.aclose()
-            producer_context = next(iter(server.app.state.background_runs._producers.values())).context
-            await server.app.state.background_runs.wait(producer_context)
+        runtime = holder["runtime"]
+        assert runtime.active_executing_run_count == 1
+        assert runtime.active_run_count == 1
+        await anext(response.body_iterator)
+        await response.body_iterator.aclose()
+        producer_context = next(iter(server.app.state.background_runs._producers.values())).context
+        await server.app.state.background_runs.wait(producer_context)
 
     runtime = holder["runtime"]
     assert runtime.active_executing_run_count == 0

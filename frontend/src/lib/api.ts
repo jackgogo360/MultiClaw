@@ -74,7 +74,10 @@ export interface ApprovalRecord {
   version: number;
   expires_at: number;
   resolved_at: number | null;
+  remembered_rule_id?: string | null;
 }
+
+export type RememberScope = "once" | "session" | "workspace";
 
 export interface PendingApprovalRecord extends ApprovalRecord {
   tool_call_id: string;
@@ -318,8 +321,20 @@ export const authApi = {
     }),
 };
 
+export interface SessionBranchResponse {
+  session: Session;
+  copied_count: number;
+  pending_prompt: string | null;
+}
+
 export const sessionApi = {
-  list: () => request<Session[]>("/sessions"),
+  list: (params?: { q?: string; include_archived?: boolean }) => {
+    const qs = new URLSearchParams();
+    if (params?.q?.trim()) qs.set("q", params.q.trim());
+    if (params?.include_archived) qs.set("include_archived", "true");
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return request<Session[]>(`/sessions${suffix}`);
+  },
   create: () =>
     request<Session>("/sessions", {
       method: "POST",
@@ -329,6 +344,28 @@ export const sessionApi = {
   messages: (id: string) => request<Message[]>(`/sessions/${id}/messages`),
   pendingApprovals: (id: string) =>
     request<PendingApprovalRecord[]>(`/sessions/${id}/pending-approvals`),
+  exportSession: async (id: string, format: "markdown" | "json" = "markdown") => {
+    const response = await fetch(
+      resolveUrl(`/sessions/${encodeURIComponent(id)}/export?format=${format}`, API_BASE),
+      { credentials: "include" }
+    );
+    if (response.status === 401) throw new AuthError("Unauthorized");
+    if (!response.ok) throw await parseErrorResponse(response);
+    return response.text();
+  },
+  branch: (
+    id: string,
+    body: {
+      from_message_id?: string | null;
+      edited_content?: string | null;
+      mode?: "branch" | "edit" | "regenerate";
+      title?: string | null;
+    }
+  ) =>
+    request<SessionBranchResponse>(`/sessions/${encodeURIComponent(id)}/branch`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
 };
 
 export const planApi = {
@@ -350,9 +387,45 @@ export const runApi = {
   queue: (sessionId: string, message: string) => request<{ queue_id: string; status: string }>(`/sessions/${encodeURIComponent(sessionId)}/queue`, { method: "POST", body: JSON.stringify({ message }) }),
   queued: (sessionId: string) => request<QueuedTask[]>(`/sessions/${encodeURIComponent(sessionId)}/queue`),
   get: (sessionId: string, runId: string) => request<Record<string, unknown>>(`/runs/${runId}?session_id=${encodeURIComponent(sessionId)}`),
+  trace: (runId: string, sessionId: string) =>
+    request<RunTraceResponse>(`/runs/${encodeURIComponent(runId)}/trace?session_id=${encodeURIComponent(sessionId)}`),
+  fork: (runId: string, sessionId: string, options?: { checkpoint_id?: string; override_message?: string }) =>
+    streamMutation(`/runs/${encodeURIComponent(runId)}/fork`, {
+      session_id: sessionId,
+      ...(options?.checkpoint_id ? { checkpoint_id: options.checkpoint_id } : {}),
+      ...(options?.override_message ? { override_message: options.override_message } : {}),
+    }),
   cancel: (runId: string, sessionId: string) => streamMutation(`/runs/${runId}/cancel`, { session_id: sessionId }),
   retrySummary: (runId: string, sessionId: string) => streamMutation(`/runs/${runId}/summary/retry`, { session_id: sessionId }),
 };
+
+export interface RunTraceEvent {
+  kind: "checkpoint" | "tool_execution" | "approval" | "audit" | string;
+  item_id: string;
+  occurred_at_ms: number;
+  phase?: string;
+  seq?: number;
+  forkable?: boolean;
+  tool_name?: string;
+  status?: string;
+  summary?: string;
+  detail?: string;
+  event_type?: string;
+  payload?: Record<string, unknown>;
+}
+
+export interface RunTraceResponse {
+  run: {
+    run_id: string;
+    session_id: string;
+    status: string;
+    created_at: number;
+    updated_at: number;
+    finished_at: number | null;
+  };
+  usage: RunUsage | null;
+  timeline: RunTraceEvent[];
+}
 
 export interface TaskRun {
   run_id: string;
@@ -367,6 +440,8 @@ export interface RunUsage {
   input_tokens?: number;
   output_tokens?: number;
   total_tokens?: number;
+  cache_read_tokens?: number;
+  cache_write_tokens?: number;
   model_calls?: number;
   estimated?: boolean;
   estimated_cost?: number | null;
@@ -409,9 +484,614 @@ export const accountApi = {
 export const approveApi = {
   getApproval: (approvalId: string) =>
     request<ApprovalRecord>(`/approvals/${approvalId}`, { method: "GET", csrf: false }),
-  submit: (approvalId: string, approved: boolean, version: number) =>
+  submit: (
+    approvalId: string,
+    approved: boolean,
+    version: number,
+    rememberScope: RememberScope = "once"
+  ) =>
     request<ApprovalRecord>(`/approvals/${approvalId}/decision`, {
       method: "POST",
-      body: JSON.stringify({ approved, version }),
+      body: JSON.stringify({ approved, version, remember_scope: rememberScope }),
     }),
+};
+
+export type PlanningMode = "auto" | "always" | "never";
+
+export interface ModelInfo {
+  id: string;
+  provider: string;
+  capability_tags: string[];
+  available: boolean;
+  is_default: boolean;
+}
+
+export interface ModelsResponse {
+  default_model: string;
+  models: ModelInfo[];
+}
+
+export interface PromptTemplate {
+  id: string;
+  name: string;
+  title: string;
+  content: string;
+  description: string;
+}
+
+export interface WorkspaceRule {
+  path: string;
+  content: string;
+  bytes: number;
+}
+
+export interface UserPreferences {
+  default_model: string | null;
+  default_planning_mode: PlanningMode | null;
+  fallback_models: string[];
+  disabled_mcp_servers: string[];
+  disabled_skills: string[];
+  custom_instructions?: string | null;
+  prompt_templates?: PromptTemplate[];
+  updated_at: number;
+}
+
+export interface PreferencesUpdateInput {
+  default_model: string | null;
+  default_planning_mode: PlanningMode | null;
+  fallback_models: string[];
+  disabled_mcp_servers: string[];
+  disabled_skills: string[];
+  custom_instructions?: string | null;
+  prompt_templates?: PromptTemplate[];
+}
+
+export interface SkillCapability {
+  name: string;
+  description: string;
+  enabled: boolean;
+}
+
+export interface McpServerCapability {
+  name: string;
+  status: string;
+  tool_count: number;
+  enabled: boolean;
+}
+
+export interface SandboxCapability {
+  ready: boolean;
+  mode: string;
+  backend_name: string;
+  profiles: Record<string, boolean>;
+  reason: string;
+}
+
+export interface RuntimeCapabilities {
+  skills: SkillCapability[];
+  mcp_servers: McpServerCapability[];
+  sandbox: SandboxCapability | null;
+}
+
+export interface ModelUsageStats {
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  model_calls: number;
+  estimated_cost?: number;
+  cache_read_tokens?: number;
+  cache_write_tokens?: number;
+  cache_hit_rate?: number;
+}
+
+export interface UsageSummary {
+  date: string;
+  daily_tokens: number;
+  daily_limit: number;
+  totals: {
+    runs: number;
+    input_tokens: number;
+    output_tokens: number;
+    total_tokens: number;
+    model_calls: number;
+    estimated_cost: number | null;
+    cost_complete: boolean;
+    cache_read_tokens?: number;
+    cache_write_tokens?: number;
+    cache_hit_rate?: number;
+  };
+  by_model: Record<string, ModelUsageStats>;
+}
+
+export const modelsApi = {
+  list: () => request<ModelsResponse>("/models"),
+};
+
+export const preferencesApi = {
+  get: () => request<UserPreferences>("/preferences"),
+  update: (body: PreferencesUpdateInput) =>
+    request<UserPreferences>("/preferences", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+};
+
+export const promptTemplatesApi = {
+  list: () => request<{ prompt_templates: PromptTemplate[] }>("/prompt-templates"),
+  create: (body: { id?: string; name: string; title?: string; content: string; description?: string }) =>
+    request<PromptTemplate>("/prompt-templates", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  del: (templateId: string) =>
+    request<{ deleted: boolean; id: string }>(`/prompt-templates/${encodeURIComponent(templateId)}`, {
+      method: "DELETE",
+    }),
+};
+
+export const runtimeApi = {
+  capabilities: () => request<RuntimeCapabilities>("/runtime/capabilities"),
+};
+
+export const usageApi = {
+  summary: () => request<UsageSummary>("/usage/summary"),
+};
+
+export interface MemoryItem {
+  id: string;
+  content: string;
+  type: string;
+  role: string;
+  created_at: number;
+  metadata: Record<string, unknown>;
+}
+
+export const memoryApi = {
+  list: (limit = 100) => request<{ memories: MemoryItem[] }>(`/memories?limit=${limit}`),
+  create: (body: { content: string; type?: string; metadata?: Record<string, unknown> }) =>
+    request<MemoryItem>("/memories", { method: "POST", body: JSON.stringify(body) }),
+  update: (
+    memoryId: string,
+    body: { content?: string; type?: string; metadata?: Record<string, unknown>; pinned?: boolean }
+  ) =>
+    request<MemoryItem>(`/memories/${encodeURIComponent(memoryId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  delete: (memoryId: string) =>
+    request<{ deleted: boolean; id: string }>(`/memories/${encodeURIComponent(memoryId)}`, {
+      method: "DELETE",
+    }),
+  distill: (body: { session_id?: string | null; text?: string | null; use_llm?: boolean }) =>
+    request<{ distilled: MemoryItem[]; count: number }>("/memories/distill", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+};
+
+export interface KnowledgeCollection {
+  id: string;
+  collection_id: string;
+  name: string;
+  description: string;
+  source_type: string;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface KnowledgeDocument {
+  id: string;
+  document_id: string;
+  collection_id: string;
+  title: string;
+  source_path: string | null;
+  content_hash: string;
+  chunk_count: number;
+  created_at: number;
+  updated_at: number;
+  source_format?: string;
+}
+
+export interface KnowledgeDocumentChunk {
+  chunk_id: string;
+  document_id: string;
+  collection_id: string;
+  document_title: string;
+  source_path: string | null;
+  chunk_index: number;
+  start_line: number;
+  end_line: number;
+  citation_label: string;
+  content: string;
+}
+
+export interface KnowledgeSearchHit {
+  chunk_id: string;
+  document_id: string;
+  collection_id: string;
+  document_title: string;
+  source_path: string | null;
+  chunk_index: number;
+  content: string;
+  score: number;
+  rerank_score?: number;
+  bm25_score: number;
+  vector_score: number | null;
+  start_line?: number | null;
+  end_line?: number | null;
+  citation_label?: string;
+}
+
+export interface KnowledgeCitation {
+  index: number;
+  chunk_id: string;
+  document_id: string;
+  document_title: string;
+  source_path: string | null;
+  start_line: number | null;
+  end_line: number | null;
+  citation_label: string;
+}
+
+export interface ChatContextRef {
+  kind: "file" | "doc" | "skill";
+  ref_id: string;
+  label?: string;
+  start_line?: number;
+  end_line?: number;
+  estimated_tokens?: number;
+}
+
+export interface ContextRecallItem {
+  id?: string;
+  kind: "memory" | "knowledge";
+  type?: string;
+  label: string;
+  preview: string;
+  pinned?: boolean;
+  source_path?: string | null;
+  document_id?: string | null;
+  start_line?: number | null;
+  end_line?: number | null;
+}
+
+export interface ContextRecallPayload {
+  pinned?: ChatContextRef[];
+  memories?: ContextRecallItem[];
+  knowledge?: ContextRecallItem[];
+}
+
+export const knowledgeApi = {
+  listCollections: () => request<{ collections: KnowledgeCollection[] }>("/knowledge/collections"),
+  createCollection: (body: { name: string; description?: string; source_type?: "text" | "file" | "workspace" }) =>
+    request<KnowledgeCollection>("/knowledge/collections", { method: "POST", body: JSON.stringify(body) }),
+  deleteCollection: (collectionId: string) =>
+    request<{ deleted: boolean; id: string }>(`/knowledge/collections/${encodeURIComponent(collectionId)}`, {
+      method: "DELETE",
+    }),
+  listDocuments: (collectionId: string) =>
+    request<{ documents: KnowledgeDocument[] }>(`/knowledge/collections/${encodeURIComponent(collectionId)}/documents`),
+  listAllDocuments: (q = "", limit = 50) => {
+    const qs = new URLSearchParams();
+    if (q.trim()) qs.set("q", q.trim());
+    qs.set("limit", String(limit));
+    return request<{ documents: KnowledgeDocument[] }>(`/knowledge/documents?${qs.toString()}`);
+  },
+  listDocumentChunks: (documentId: string, limit = 200) =>
+    request<{ document: KnowledgeDocument; chunks: KnowledgeDocumentChunk[] }>(
+      `/knowledge/documents/${encodeURIComponent(documentId)}/chunks?limit=${limit}`
+    ),
+  upsertDocument: (collectionId: string, body: { title: string; content: string; source_path?: string }) =>
+    request<KnowledgeDocument>(`/knowledge/collections/${encodeURIComponent(collectionId)}/documents`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  uploadDocument: (collectionId: string, file: File, title?: string) => {
+    const form = new FormData();
+    form.append("file", file);
+    if (title?.trim()) form.append("title", title.trim());
+    return request<KnowledgeDocument>(
+      `/knowledge/collections/${encodeURIComponent(collectionId)}/upload`,
+      { method: "POST", body: form }
+    );
+  },
+  deleteDocument: (documentId: string) =>
+    request<{ deleted: boolean; id: string }>(`/knowledge/documents/${encodeURIComponent(documentId)}`, {
+      method: "DELETE",
+    }),
+  indexWorkspace: (collectionId: string, globs?: string[], pruneMissing = false) =>
+    request<{
+      indexed_files: number;
+      added: number;
+      updated: number;
+      skipped: number;
+      pruned: number;
+      documents: KnowledgeDocument[];
+    }>(`/knowledge/collections/${encodeURIComponent(collectionId)}/index-workspace`, {
+      method: "POST",
+      body: JSON.stringify({
+        ...(globs ? { globs } : {}),
+        prune_missing: pruneMissing,
+      }),
+    }),
+  search: (body: { query: string; collection_id?: string; top_k?: number }) =>
+    request<{ hits: KnowledgeSearchHit[]; citations: KnowledgeCitation[] }>("/knowledge/search", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+};
+
+export interface WorkspaceFileEntry {
+  path: string;
+  name: string;
+  kind: "file" | "dir";
+  size: number | null;
+}
+
+export interface WorkspaceDiffFile {
+  path: string;
+  status: string;
+  staged: boolean;
+}
+
+export interface WorkspaceDiffResponse {
+  is_git_repo: boolean;
+  branch: string | null;
+  files: WorkspaceDiffFile[];
+  diff: string;
+  truncated: boolean;
+}
+
+export const workspaceApi = {
+  listFiles: (path = "", maxDepth = 3) => {
+    const qs = new URLSearchParams();
+    if (path.trim()) qs.set("path", path.trim());
+    qs.set("max_depth", String(maxDepth));
+    return request<{ root: string; entries: WorkspaceFileEntry[] }>(`/workspace/files?${qs.toString()}`);
+  },
+  readFile: (path: string, startLine?: number, endLine?: number) => {
+    const qs = new URLSearchParams({ path });
+    if (startLine != null) qs.set("start_line", String(startLine));
+    if (endLine != null) qs.set("end_line", String(endLine));
+    return request<{
+      path: string;
+      size: number;
+      total_lines?: number;
+      start_line?: number;
+      end_line?: number;
+      content: string;
+    }>(`/workspace/file?${qs.toString()}`);
+  },
+  getDiff: (path?: string) => {
+    const qs = new URLSearchParams();
+    if (path?.trim()) qs.set("path", path.trim());
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return request<WorkspaceDiffResponse>(`/workspace/diff${suffix}`);
+  },
+  listRules: () => request<{ rules: WorkspaceRule[] }>("/workspace/rules"),
+};
+
+export interface AuditLogEntry {
+  audit_id: string;
+  session_id: string | null;
+  run_id: string | null;
+  event_type: string;
+  status: string;
+  tool_name: string | null;
+  detail: string;
+  created_at: number;
+}
+
+export const auditApi = {
+  list: (params?: { session_id?: string; tool_name?: string; status?: string; limit?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.session_id) qs.set("session_id", params.session_id);
+    if (params?.tool_name) qs.set("tool_name", params.tool_name);
+    if (params?.status) qs.set("status", params.status);
+    if (params?.limit) qs.set("limit", String(params.limit));
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return request<{ audit_logs: AuditLogEntry[] }>(`/audit-logs${suffix}`);
+  },
+};
+
+export interface PermissionRule {
+  rule_id: string;
+  session_id: string | null;
+  scope: "session" | "workspace";
+  tool_name: string;
+  pattern: Record<string, unknown>;
+  effect: "allow" | "deny" | "ask";
+  priority: number;
+  created_at: number;
+}
+
+export const permissionRuleApi = {
+  list: (params?: { tool_name?: string; session_id?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.tool_name) qs.set("tool_name", params.tool_name);
+    if (params?.session_id) qs.set("session_id", params.session_id);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return request<{ rules: PermissionRule[] }>(`/permission-rules${suffix}`);
+  },
+  create: (body: {
+    tool_name: string;
+    pattern: Record<string, unknown>;
+    effect: "allow" | "deny" | "ask";
+    priority?: number;
+    session_id?: string | null;
+  }) =>
+    request<PermissionRule>("/permission-rules", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  delete: (ruleId: string) =>
+    request<{ deleted: boolean; rule_id: string }>(`/permission-rules/${encodeURIComponent(ruleId)}`, {
+      method: "DELETE",
+    }),
+};
+
+export interface ScheduledTrigger {
+  trigger_id: string;
+  session_id: string | null;
+  name: string;
+  schedule_type: "cron" | "one_off";
+  cron_expr: string | null;
+  timezone: string;
+  next_fire_at_ms: number | null;
+  prompt_template: string;
+  planning_mode: "auto" | "never" | "always";
+  enabled: boolean;
+  last_run_id: string | null;
+  last_status: string | null;
+  version: number;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface TriggerDelivery {
+  delivery_id: string;
+  trigger_id: string | null;
+  webhook_id: string | null;
+  scheduled_slot_ms: number | null;
+  session_id: string | null;
+  run_id: string | null;
+  status: string;
+  error_detail: string | null;
+  created_at: number;
+}
+
+export interface WebhookTrigger {
+  webhook_id: string;
+  session_id: string | null;
+  name: string;
+  prompt_template: string;
+  planning_mode: "auto" | "never" | "always";
+  enabled: boolean;
+  endpoint_path: string;
+  last_triggered_at: number | null;
+  created_at: number;
+  updated_at: number;
+  secret?: string;
+}
+
+export type ChannelType = "slack" | "discord" | "feishu" | "wecom" | "webhook";
+export type ChannelEventType = "completed" | "failed" | "awaiting_user";
+
+export interface NotificationChannel {
+  channel_id: string;
+  name: string;
+  channel_type: ChannelType;
+  events: ChannelEventType[];
+  enabled: boolean;
+  url_preview: string;
+  created_at: number;
+  updated_at: number;
+}
+
+export const triggerApi = {
+  list: () => request<{ triggers: ScheduledTrigger[] }>("/triggers"),
+  create: (body: {
+    name: string;
+    schedule_type: "cron" | "one_off";
+    cron_expr?: string | null;
+    timezone?: string;
+    fire_at_ms?: number | null;
+    prompt_template: string;
+    planning_mode?: "auto" | "never" | "always";
+    session_id?: string | null;
+    enabled?: boolean;
+  }) =>
+    request<ScheduledTrigger>("/triggers", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  update: (
+    triggerId: string,
+    body: {
+      name?: string;
+      cron_expr?: string | null;
+      timezone?: string;
+      fire_at_ms?: number | null;
+      prompt_template?: string;
+      planning_mode?: "auto" | "never" | "always";
+      enabled?: boolean;
+    }
+  ) =>
+    request<ScheduledTrigger>(`/triggers/${encodeURIComponent(triggerId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  delete: (triggerId: string) =>
+    request<{ deleted: boolean; trigger_id: string }>(`/triggers/${encodeURIComponent(triggerId)}`, {
+      method: "DELETE",
+    }),
+  listDeliveries: (triggerId: string, limit = 50) =>
+    request<{ deliveries: TriggerDelivery[] }>(
+      `/triggers/${encodeURIComponent(triggerId)}/deliveries?limit=${limit}`
+    ),
+};
+
+export const webhookApi = {
+  list: () => request<{ webhooks: WebhookTrigger[] }>("/webhooks"),
+  create: (body: {
+    name: string;
+    prompt_template: string;
+    planning_mode?: "auto" | "never" | "always";
+    session_id?: string | null;
+    enabled?: boolean;
+  }) =>
+    request<WebhookTrigger>("/webhooks", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  rotateSecret: (webhookId: string) =>
+    request<WebhookTrigger>(`/webhooks/${encodeURIComponent(webhookId)}/rotate-secret`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  update: (
+    webhookId: string,
+    body: {
+      name?: string;
+      prompt_template?: string;
+      planning_mode?: "auto" | "never" | "always";
+      enabled?: boolean;
+    }
+  ) =>
+    request<WebhookTrigger>(`/webhooks/${encodeURIComponent(webhookId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  delete: (webhookId: string) =>
+    request<{ deleted: boolean; webhook_id: string }>(`/webhooks/${encodeURIComponent(webhookId)}`, {
+      method: "DELETE",
+    }),
+};
+
+export const channelApi = {
+  list: () => request<{ channels: NotificationChannel[] }>("/channels"),
+  create: (body: {
+    name: string;
+    channel_type: ChannelType;
+    url: string;
+    signing_secret?: string;
+    events?: ChannelEventType[];
+    enabled?: boolean;
+  }) =>
+    request<NotificationChannel>("/channels", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  delete: (channelId: string) =>
+    request<{ deleted: boolean; channel_id: string }>(`/channels/${encodeURIComponent(channelId)}`, {
+      method: "DELETE",
+    }),
+  test: (channelId: string) =>
+    request<{ results: Array<Record<string, unknown>> }>(
+      `/channels/${encodeURIComponent(channelId)}/test`,
+      {
+        method: "POST",
+        body: JSON.stringify({}),
+      }
+    ),
 };

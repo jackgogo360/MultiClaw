@@ -1,9 +1,18 @@
+import re
 import jwt
 from fastapi import HTTPException, Request
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse, Response
 
-from multiclaw.auth.models import RECENT_AUTH_MAX_AGE_SECONDS, SAFE_METHODS, SESSION_TOKEN_AUDIENCE, UserRecord
+from multiclaw.auth.models import (
+    CSRF_COOKIE_NAME,
+    MOBILE_CLIENT_CLAIM,
+    RECENT_AUTH_MAX_AGE_SECONDS,
+    SAFE_METHODS,
+    SESSION_COOKIE_NAME,
+    SESSION_TOKEN_AUDIENCE,
+    UserRecord,
+)
 from multiclaw.security.csrf import csrf_failure_reason, extract_request_origin
 from multiclaw.storage.uow import AuthUnitOfWork
 from sqlalchemy import select
@@ -14,7 +23,13 @@ PUBLIC_EXACT = {
     "/multiclaw.png",
     "/api/health/live",
     "/api/health/ready",
+    "/metrics",
+    "/api/mobile/bootstrap",
 }
+# Native clients hold no cookies, so there is no ambient credential to forge.
+MOBILE_AUTH_PREFIXES = ("/auth/mobile/", "/api/auth/mobile/")
+_AUTH_COOKIE_NAMES = (SESSION_COOKIE_NAME, CSRF_COOKIE_NAME, "recovery_token")
+_WEBHOOK_INVOKE_RE = re.compile(r"^/api/webhooks/[^/]+$")
 RECOVERY_ROUTE_METHODS = {
     ("GET", "/api/account/deletion"),
     ("POST", "/api/account/deletion/recover"),
@@ -25,13 +40,32 @@ PENDING_DELETION_ROUTE_METHODS = {
 }
 
 
+def _extract_bearer(request: Request) -> str | None:
+    header = request.headers.get("authorization", "")
+    if header[:7].lower() != "bearer ":
+        return None
+    return header[7:].strip() or None
+
+
+def _is_public_webhook_invoke(method: str, path: str) -> bool:
+    return method == "POST" and _WEBHOOK_INVOKE_RE.fullmatch(path) is not None
+
+
 class AuthMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         auth = request.app.state.auth
-        token = request.cookies.get("token")
+        # Dual-track auth: any auth cookie present => strict browser track
+        # (cookie + CSRF). Only cookie-less Authorization: Bearer requests use
+        # the mobile token track, which is not CSRF-able.
+        has_auth_cookie = any(request.cookies.get(name) for name in _AUTH_COOKIE_NAMES)
+        bearer_token = _extract_bearer(request)
+        bearer_track = bearer_token is not None and not has_auth_cookie
+        token = bearer_token if bearer_track else request.cookies.get(SESSION_COOKIE_NAME)
         user = None
         pending_user = None
         token_iat = None
+        mobile_session_id: str | None = None
+        mobile_expires_at: int | None = None
         request.state.request_started_at_ms = getattr(request.state, "request_started_at_ms", 0)
         if token and hasattr(request.app.state, "database"):
             try:
@@ -45,6 +79,13 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 _validated_email(payload["email"])
                 token_auth_epoch = _validated_auth_epoch(payload["auth_epoch"])
                 token_iat = _validated_iat(payload["iat"])
+                is_mobile_token = payload.get("client") == MOBILE_CLIENT_CLAIM
+                if is_mobile_token != bearer_track:
+                    # Mobile tokens are Bearer-only; browser tokens are cookie-only.
+                    raise ValueError("token used on the wrong auth track")
+                if bearer_track:
+                    mobile_session_id = _validated_subject(payload.get("jti"))
+                    mobile_expires_at = _validated_iat(payload["exp"])
             except (
                 jwt.ExpiredSignatureError,
                 jwt.InvalidTokenError,
@@ -53,9 +94,19 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 ValueError,
             ):
                 payload = None
+                token_iat = None
             else:
                 async with AuthUnitOfWork(request.app.state.database, read_only=True) as uow:
                     current_user = await uow.users.get_by_id(subject)
+                    session_active = True
+                    if bearer_track and current_user is not None:
+                        session_active = await uow.mobile_sessions.is_active(
+                            session_id=mobile_session_id or "",
+                            user_id=current_user.id,
+                        )
+                if not session_active:
+                    token_iat = None
+                    current_user = None
                 if current_user is not None and current_user.status == "pending_purge":
                     pending_user = current_user
                 if (
@@ -68,11 +119,20 @@ class AuthMiddleware(BaseHTTPMiddleware):
         request.state.authenticated_user = user
         request.state.pending_auth_user = pending_user
         request.state.authenticated_iat = token_iat
+        request.state.mobile_session_id = mobile_session_id if user is not None else None
+        request.state.mobile_session_expires_at = mobile_expires_at
         request.state.user = _user_payload(user)
 
         path = request.url.path
+        if _is_public_webhook_invoke(request.method, path):
+            response = await _maybe_handle_preflight(request, call_next)
+            return _with_cors_headers(request, response)
+
         is_recovery_route = (request.method, path) in RECOVERY_ROUTE_METHODS
-        if request.method not in SAFE_METHODS:
+        csrf_exempt = bearer_track or (
+            not has_auth_cookie and path.startswith(MOBILE_AUTH_PREFIXES)
+        )
+        if request.method not in SAFE_METHODS and not csrf_exempt:
             reason = csrf_failure_reason(request, auth.allowed_origins)
             if reason is not None:
                 return _with_cors_headers(
