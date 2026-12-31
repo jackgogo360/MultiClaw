@@ -14,7 +14,7 @@ MultiClaw 是一个面向单机部署的多租户 AI Agent 运行时，提供工
 - **长期记忆与 Hybrid RAG 知识库**：支持会话长期记忆自动提炼、冲突消解与去重；内置 PDF、DOCX、HTML、CSV/TSV、JSON、Markdown 与代码解析，支持工作区 SHA-256 增量同步/清理、单文档删除以及中英文 BM25 + 向量 RRF 混合检索与行号 Citation。
 - **持久化工作流与 Durable Plans**：通过租约、fencing token、CAS 与检查点持久化工作流状态；支持版本化 DAG 计划先审核后按依赖执行、后台任务重连与补充指令、Run Trace 时间线回放及安全检查点 Fork。
 - **多 Agent 协作与自动化**：可选的[独立子 Agent 与 2–6 人 Agent Team](docs/collaboration.md)支持持久化分派、任务依赖与成员消息、Git worktree 隔离写入和 Diff/digest 审阅确认交付；内置 Cron / 一次性定时触发器、HMAC-SHA256 防重放入站 Webhook，以及 Slack、Discord、飞书、企微等出站通知渠道。
-- **Web 工作台与双库隔离**：提供 React 19 / assistant-ui 控制台、只读工作区文件浏览器与 Git Diff 视图、会话全文搜索与 Markdown/JSON 导出；通过 `tenant_id`、`workspace_id`、`session_id` 和 `run_id` 严密隔离，以同一套 SQLAlchemy / Alembic 边界支持 SQLite 与 Oracle MySQL 8。
+- **Web 工作台与双库隔离**：提供 React 19 / assistant-ui 控制台（引导起步卡片、浮动输入区、双栏 9 栏设置中心与内置中英操作手册）、只读工作区文件浏览器与 Git Diff 视图、会话全文搜索与 Markdown/JSON 导出；通过 `tenant_id`、`workspace_id`、`session_id` 和 `run_id` 严密隔离，以同一套 SQLAlchemy / Alembic 边界支持 SQLite 与 Oracle MySQL 8。
 - **租户安全与多后端沙箱**：AES-256-GCM envelope 加密租户密钥（API 永不返回明文 Secret）；支持声明式工具权限规则（`allow`/`deny`/`ask`）与不可绕过安全底线（`.git`/`.env*`/外链拦截），并支持 macOS Seatbelt、Linux `nsjail` 与 Docker/Podman 容器沙箱 + SSRF 域名白名单出站代理。
 - **可观测性与回归评测**：内置 Prometheus `/metrics`、OTLP 异步导出、Playwright 前端 E2E 测试，以及覆盖 6 个套件 17 个场景的离线/在线 Agent Eval Harness。
 
@@ -144,6 +144,7 @@ flowchart LR
 | 主题 | 文档 |
 |---|---|
 | 首次启动 | [入门指南](docs/getting-started.md) |
+| 控制台操作 | [Web 控制台操作手册](docs/user-manual.md) |
 | 架构与模块 | [架构说明](docs/architecture.md) |
 | 配置与密钥 | [配置参考](docs/configuration.md) |
 | 开发流程 | [开发指南](docs/development.md) |

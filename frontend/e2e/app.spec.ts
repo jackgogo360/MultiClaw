@@ -19,6 +19,16 @@ test("authenticated chat, model/planning selection, settings tabs, and plan card
   await page.getByRole("button", { name: "Verify" }).click();
 
   await expect(page.getByText("Start a conversation")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Explore Architecture/ })).toBeVisible();
+
+  // 1b. Verify In-App Manual modal and language toggle
+  await page.getByRole("button", { name: "Manual" }).click();
+  const manualDialog = page.getByRole("dialog", { name: "Workspace Manual" });
+  await expect(manualDialog).toBeVisible();
+  await manualDialog.getByRole("button", { name: "EN", exact: true }).click();
+  await expect(manualDialog.getByText("MultiClaw Console User Manual")).toBeVisible();
+  await manualDialog.getByRole("button", { name: "Close" }).click();
+  await expect(manualDialog).toBeHidden();
 
   // 2. Verify Composer Model & Planning Mode selectors
   const modelSelect = page.getByLabel("Model");

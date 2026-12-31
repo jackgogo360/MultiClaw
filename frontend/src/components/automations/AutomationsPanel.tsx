@@ -10,6 +10,7 @@ import {
   type TriggerDelivery,
   type WebhookTrigger,
 } from "@/lib/api";
+import { BellIcon, ClockIcon, WebhookIcon, XIcon } from "@/components/ui/Icons";
 
 interface AutomationsPanelProps {
   open: boolean;
@@ -395,52 +396,61 @@ function AutomationsDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm"
       role="dialog"
       aria-label="Automations"
     >
-      <div className="settings-panel automations-panel flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-border bg-elevated shadow-2xl">
-        <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
-          <div>
-            <h2 className="text-base font-semibold text-foreground">Automations &amp; Channels</h2>
-            <p className="text-xs text-muted-foreground">
-              Schedule recurring agent runs, expose HMAC-signed webhooks, and push run alerts.
-            </p>
+      <div className="settings-panel automations-panel flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden">
+        <div className="flex shrink-0 items-center justify-between border-b border-border px-6 py-4">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-accent/35 bg-accent/12 text-accent">
+              <ClockIcon size={17} />
+            </div>
+            <div>
+              <h2 className="text-base font-semibold text-foreground">Automations &amp; Channels</h2>
+              <p className="text-xs text-muted-foreground">
+                Schedule recurring agent runs, expose HMAC-signed webhooks, and push run alerts.
+              </p>
+            </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg border border-border px-3 py-1.5 text-xs text-foreground hover:bg-input"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-input px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:border-accent/55 hover:text-foreground"
           >
+            <XIcon size={13} />
             Close
           </button>
         </div>
 
-        <div className="flex gap-2 border-b border-border px-5 py-2.5">
+        <div className="flex flex-wrap gap-1.5 border-b border-border bg-background/45 px-6 py-2.5">
           <button
             type="button"
             onClick={() => setTab("triggers")}
             className={`settings-nav-item ${tab === "triggers" ? "is-active" : ""}`}
           >
-            Scheduled Triggers
+            <ClockIcon size={14} />
+            <span>Scheduled Triggers</span>
           </button>
           <button
             type="button"
             onClick={() => setTab("webhooks")}
             className={`settings-nav-item ${tab === "webhooks" ? "is-active" : ""}`}
           >
-            Webhooks
+            <WebhookIcon size={14} />
+            <span>Webhooks</span>
           </button>
           <button
             type="button"
             onClick={() => setTab("channels")}
             className={`settings-nav-item ${tab === "channels" ? "is-active" : ""}`}
           >
-            Notification Channels
+            <BellIcon size={14} />
+            <span>Notification Channels</span>
           </button>
         </div>
 
-        <div className="flex-1 space-y-5 overflow-y-auto p-5">
+        <div className="settings-panel__body flex-1 space-y-5 overflow-y-auto px-6 py-5">
           {feedback && (
             <div
               className={`settings-feedback ${

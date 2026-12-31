@@ -90,8 +90,8 @@ function shouldIgnoreScopedEvent(part: DataPart) {
 
 function RecoveryScreen({ onBack }: { onBack: () => void }) {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4 py-10">
-      <div className="w-full max-w-2xl rounded-2xl border border-border bg-surface p-6 shadow-2xl">
+    <div className="studio-ambient flex min-h-screen items-center justify-center px-4 py-10">
+      <div className="w-full max-w-2xl rounded-2xl border border-border-strong bg-surface/95 p-7 shadow-2xl backdrop-blur-xl">
         <DeletionSettings standalone onBack={onBack} />
       </div>
     </div>
@@ -317,8 +317,9 @@ function ChatApp() {
 
   if (isLoading) {
     return (
-      <div className="flex h-screen items-center justify-center bg-background text-muted-foreground">
-        Loading...
+      <div className="studio-ambient flex h-screen flex-col items-center justify-center gap-3 text-muted-foreground">
+        <div className="h-6 w-6 animate-spin rounded-full border-2 border-accent/30 border-t-accent" />
+        <span className="text-xs tracking-wide">Loading MultiClaw...</span>
       </div>
     );
   }
@@ -331,7 +332,7 @@ function ChatApp() {
       <>
         <LoginOverlay />
         <button
-          className="fixed right-4 bottom-4 z-[60] rounded-full border border-border bg-surface px-4 py-2 text-sm text-muted-foreground shadow-lg hover:border-accent hover:text-accent"
+          className="fixed right-5 bottom-5 z-[60] rounded-full border border-border-strong bg-surface/90 px-4 py-2 text-xs font-medium text-muted-foreground shadow-lg backdrop-blur-md transition-colors hover:border-accent/60 hover:text-accent"
           onClick={() => setShowRecovery(true)}
         >
           Recover scheduled deletion

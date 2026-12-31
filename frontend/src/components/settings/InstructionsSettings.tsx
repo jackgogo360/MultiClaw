@@ -138,21 +138,19 @@ export function InstructionsSettings() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {feedback && (
         <div
           role="status"
-          className={`rounded-lg border px-3 py-2 text-xs ${
-            feedback.kind === "success"
-              ? "border-accent/40 bg-accent/10 text-accent"
-              : "border-red-500/40 bg-red-500/10 text-red-400"
+          className={`settings-feedback ${
+            feedback.kind === "success" ? "settings-feedback--success" : "settings-feedback--danger"
           }`}
         >
-          {feedback.message}
+          <span>{feedback.message}</span>
         </div>
       )}
 
-      <div className="space-y-3 rounded-xl border border-border bg-surface p-4">
+      <div className="secret-entry space-y-3">
         <div>
           <h3 className="text-sm font-medium text-foreground">Custom System Instructions</h3>
           <p className="text-xs text-muted-foreground">
@@ -195,7 +193,7 @@ export function InstructionsSettings() {
         </div>
       </div>
 
-      <div className="space-y-3 rounded-xl border border-border bg-surface p-4">
+      <div className="secret-entry space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-medium text-foreground">Prompt Templates (/slash)</h3>
@@ -286,7 +284,7 @@ export function InstructionsSettings() {
         )}
       </div>
 
-      <div className="space-y-3 rounded-xl border border-border bg-surface p-4">
+      <div className="secret-entry space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-medium text-foreground">Workspace Rules (AGENTS.md / CLAUDE.md)</h3>
