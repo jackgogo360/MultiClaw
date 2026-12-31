@@ -565,6 +565,7 @@ async def lifespan(app: FastAPI):
                 if evolution_settings.mode != "observe_only" else None,
                 workspace_resolver=runtime_factory.workspace_resolver)
             runtime_factory.evolution_facade = EvolutionReadFacade(evolution.registry, evolution_settings)
+            runtime_factory.evolution_experiences = evolution if evolution.tier2_enabled else None
             runtime_pool.evolution = evolution
             app.state.evolution = evolution
             WorkflowCoordinator.terminal_observer = evolution.on_run_terminal

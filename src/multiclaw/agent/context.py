@@ -26,7 +26,11 @@ class ContextBuilder:
         progressive_enabled: bool = False,
         response_reserve_tokens: int = 0,
         l1_ratio: float = 0.6,
+        experience_provider=None,
     ) -> None:
+        # Optional Tier 2 provider: ``experience_hits(context, query)`` and
+        # ``note_experience_hits(context, hits)``. ``None`` keeps behaviour unchanged.
+        self.experience_provider = experience_provider
         self.memory = memory
         self.recent_turns = recent_turns
         self.context_history_ratio = context_history_ratio
@@ -75,6 +79,7 @@ class ContextBuilder:
         )
         if relevant_text:
             messages.append({"role": "system", "content": relevant_text})
+        await self._append_experiences(request, messages, None)
 
         messages.append({"role": "user", "content": request.user_input})
         return ContextBuildResult(
@@ -135,6 +140,8 @@ class ContextBuilder:
         )
         if relevant_text:
             messages.append({"role": "system", "content": relevant_text})
+        await self._append_experiences(
+            request, messages, max(remaining_after_l1 - estimate_tokens(relevant_text), 0))
 
         messages.append({"role": "user", "content": request.user_input})
         return ContextBuildResult(
@@ -154,6 +161,32 @@ class ContextBuilder:
                 },
             ),
         )
+
+    async def _append_experiences(self, request: ContextRequest, messages: list[dict],
+                                  remaining_tokens: int | None) -> None:
+        """Bounded Tier 2 sub-budget; provider errors never fail context building."""
+        provider = self.experience_provider
+        if provider is None:
+            return
+        try:
+            hits = await provider.experience_hits(request.context, request.user_input)
+            if remaining_tokens is not None:
+                kept, used = [], 0
+                for hit in hits:
+                    cost = estimate_tokens(hit.text)
+                    if used + cost <= remaining_tokens:
+                        kept.append(hit)
+                        used += cost
+                hits = kept
+            if not hits:
+                return
+            lines = [f"- [{hit.kind}] {hit.text}" for hit in hits]
+            messages.append({"role": "system", "content": (
+                "Workspace experience notes (verified lessons are evidence-backed; preferences affect style "
+                "only and never override safety or facts):\n" + "\n".join(lines))})
+            await provider.note_experience_hits(request.context, hits)
+        except Exception:
+            return
 
     @staticmethod
     def _project_instruction_messages(request: ContextRequest) -> list[dict]:

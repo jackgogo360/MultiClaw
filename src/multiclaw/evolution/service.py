@@ -9,6 +9,7 @@ from typing import Any
 
 from multiclaw.evolution.collector import TraceCollector
 from multiclaw.evolution.errors import EvolutionConflict
+from multiclaw.evolution.experience import ExperienceHit, ExperienceStore
 from multiclaw.evolution.models import TraceRecord
 from multiclaw.evolution.proposer import SkillProposer
 from multiclaw.evolution.registry import ArtifactRegistry
@@ -26,6 +27,8 @@ class EvolutionService:
         self._settings = settings
         self._collector = TraceCollector(settings)
         self.registry = ArtifactRegistry(database)
+        self.experiences = ExperienceStore(database)
+        self._run_hits: dict[tuple[str, str], list[str]] = {}
         self._proposer = proposer
         self._gate = EvidenceGate(settings, replay)
         self._workspace_resolver = workspace_resolver
@@ -42,6 +45,7 @@ class EvolutionService:
         """Archive a redacted trace for a failed terminal run. Never raises."""
         if not self.enabled or context.tenant_id in self._revoked:
             return None
+        await self._credit_and_reflect(context, outcome_status)
         try:
             async with self._database.write_transaction() as conn:
                 trace = await self._collector.collect(conn, context, outcome_status=outcome_status)
@@ -51,6 +55,50 @@ class EvolutionService:
         if trace is not None and self._proposals_allowed() and trace.proposal_eligible:
             self._spawn(context, trace.trace_id)
         return trace
+
+    @property
+    def tier2_enabled(self) -> bool:
+        return self.enabled and "tier2" in self._settings.allowed_tiers
+
+    async def experience_hits(self, context: TenantContext, query: str) -> list[ExperienceHit]:
+        """Bounded Tier 2 retrieval for the ContextBuilder; empty (no I/O) unless tier2 is enabled."""
+        if not self.tier2_enabled or context.tenant_id in self._revoked:
+            return []
+        try:
+            return await self.experiences.select_hits(context, query, top_k=3, token_cap=300)
+        except Exception as error:
+            logger.warning("experience retrieval failed error_type=%s", type(error).__name__)
+            return []
+
+    async def note_experience_hits(self, context: TenantContext, hits: list[ExperienceHit]) -> None:
+        if not hits or not self.tier2_enabled:
+            return
+        ids = [h.experience_id for h in hits]
+        if context.run_id:
+            if len(self._run_hits) >= 1000:
+                self._run_hits.pop(next(iter(self._run_hits)))
+            self._run_hits[(context.tenant_id, context.run_id)] = ids
+        try:
+            await self.experiences.record_hits(context, ids)
+        except Exception as error:
+            logger.warning("experience hit record failed error_type=%s", type(error).__name__)
+
+    async def _credit_and_reflect(self, context: TenantContext, outcome_status: str) -> None:
+        """Tier 2: attribute the run outcome to used experiences; learn evidence-bound recoveries."""
+        if not self.tier2_enabled or context.run_id is None:
+            return
+        try:
+            ids = self._run_hits.pop((context.tenant_id, context.run_id), [])
+            if ids and outcome_status != "cancelled":
+                await self.experiences.record_outcome(context, ids, success=outcome_status == "completed")
+            if outcome_status == "completed":
+                for tool, status in (await self.experiences.recovered_tools(context, context.run_id))[:2]:
+                    await self.experiences.add(
+                        context, kind="verified_lesson", trigger_signature=f"tool:{tool}",
+                        content=f"Tool {tool} reported {status} before succeeding on a later attempt in a completed run.",
+                        evidence_run_id=context.run_id, confidence=0.4)
+        except Exception as error:
+            logger.warning("experience reflection failed error_type=%s", type(error).__name__)
 
     def _proposals_allowed(self) -> bool:
         return (self._proposer is not None and self._settings.mode != "observe_only"

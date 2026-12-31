@@ -330,7 +330,7 @@ class RuntimeFactory:
         router: ModelRouter,
         planner: PlanGenerator,
     ) -> MultiClawAgent:
-        return MultiClawAgent(
+        agent = MultiClawAgent(
             settings=self.settings,
             router=router,
             registry=registry,
@@ -340,6 +340,10 @@ class RuntimeFactory:
             event_bus=event_bus,
             skill_manager=skill_manager,
         )
+        provider = getattr(self, "evolution_experiences", None)
+        if provider is not None:
+            agent.context_builder.experience_provider = provider
+        return agent
 
     async def _attach_evolved_skills(self, skill_manager: SkillManager, context: TenantContext) -> None:
         """Freeze the active evolved Skill snapshot into this runtime; failures never block creation."""

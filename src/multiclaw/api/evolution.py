@@ -93,7 +93,41 @@ async def rollback(artifact_id: str, body: VersionBody, request: Request, contex
         raise _failure(error) from None
 
 
+class PreferenceBody(BaseModel):
+    content: str = Field(min_length=1, max_length=500)
+    trigger_signature: str = Field(default="general", max_length=80)
+
+
+def _tier2(request: Request):
+    service = _service(request)
+    if not service.tier2_enabled:
+        raise HTTPException(503, "Tier 2 experiences are disabled")
+    return service
+
+
 @router.get("/experiences")
-async def list_experiences(request: Request, context=Depends(tenant_context)):
-    _service(request)
-    return {"experiences": []}
+async def list_experiences(request: Request, status: str | None = None, context=Depends(tenant_context)):
+    service = _service(request)
+    if not service.tier2_enabled:
+        return {"experiences": []}
+    return {"experiences": redact(await service.experiences.list(context, status=status))}
+
+
+@router.post("/experiences")
+async def add_preference(body: PreferenceBody, request: Request, context=Depends(tenant_context)):
+    """Users may only declare preferences; verified lessons require objective run evidence."""
+    try:
+        return redact(await _tier2(request).experiences.add(
+            context, kind="preference", trigger_signature=body.trigger_signature, content=body.content))
+    except EvolutionConflict as error:
+        raise _failure(error) from None
+
+
+@router.post("/experiences/{experience_id}/retire")
+async def retire_experience(experience_id: str, body: VersionBody, request: Request,
+                            context=Depends(tenant_context)):
+    try:
+        return redact(await _tier2(request).experiences.retire(
+            context, experience_id, expected_version=body.expected_version))
+    except (EvolutionNotFound, EvolutionConflict) as error:
+        raise _failure(error) from None

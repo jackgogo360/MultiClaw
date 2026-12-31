@@ -169,7 +169,9 @@ mock 邮件模式只跳过 provider 调用，不返回验证码，因此适合�
 | `/api/evolution/proposals/{id}/reject` | POST | 拒绝提案并进入 Regret Ledger；请求体 `expected_version` |
 | `/api/evolution/artifacts` | GET | 版本化产物列表，可用 `tier` 过滤 |
 | `/api/evolution/artifacts/{id}/rollback` | POST | 回滚当前生效版本并恢复前驱；请求体 `expected_version` |
-| `/api/evolution/experiences` | GET | Tier 2 经验列表 |
+| `/api/evolution/experiences` | GET | Tier 2 经验列表（未启用 `tier2` 时为空） |
+| `/api/evolution/experiences` | POST | 添加用户偏好（仅 `preference`；`verified_lesson` 只能由有完成态证据 Run 的系统反思写入） |
+| `/api/evolution/experiences/{id}/retire` | POST | 淘汰经验；请求体 `expected_version` |
 
 ## Secret：`/api/secrets`
 
