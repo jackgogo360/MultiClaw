@@ -87,7 +87,10 @@ export function EvolutionSettings() {
     }
   }, []);
 
-  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => {
+    const timer = setTimeout(() => void refresh(), 0);
+    return () => clearTimeout(timer);
+  }, [refresh]);
 
   async function rollback(artifact: EvolutionArtifact) {
     try { await evolutionApi.rollback(artifact.artifact_id, artifact.version); await refresh(); }
