@@ -739,6 +739,7 @@ async def test_purge_account_uses_restricted_fk_order_and_retains_other_tenant_r
         "knowledge_chunks",
         "knowledge_documents",
         "knowledge_collections",
+        "mobile_push_devices",
         "mobile_sessions",
         "workspaces",
         "verification_codes",

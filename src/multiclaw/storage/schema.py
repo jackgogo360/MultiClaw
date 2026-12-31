@@ -1008,6 +1008,56 @@ mobile_sessions = Table(
 )
 
 
+mobile_push_devices = Table(
+    "mobile_push_devices",
+    metadata,
+    Column("device_id", UUID_CHAR, primary_key=True),
+    Column("user_id", UUID_CHAR, nullable=False),
+    Column("mobile_session_id", UUID_CHAR, nullable=False),
+    Column("platform", String(16), nullable=False),
+    Column("provider", String(16), nullable=False),
+    Column("events_json", PAYLOAD_TEXT, nullable=False),
+    Column("enabled", Integer, nullable=False, server_default="1"),
+    Column("token_digest", CHAR(64), nullable=False),
+    Column("secret_id", UUID_CHAR, nullable=False),
+    Column("key_provider_name", String(128), nullable=False),
+    Column("format_version", Integer, nullable=False),
+    Column("algorithm", String(32), nullable=False),
+    Column("key_version", Integer, nullable=False),
+    Column("nonce", LargeBinary(12).with_variant(VARBINARY(12), "mysql"), nullable=False),
+    Column("ciphertext", LargeBinary, nullable=False),
+    Column("created_at", BIGINT, nullable=False),
+    Column("updated_at", BIGINT, nullable=False),
+    UniqueConstraint("mobile_session_id"),
+    UniqueConstraint("token_digest"),
+    CheckConstraint(
+        "platform IN ('ios', 'android')",
+        name=conv("ck_mobile_push_devices_platform_valid"),
+    ),
+    CheckConstraint(
+        "provider IN ('expo')",
+        name=conv("ck_mobile_push_devices_provider_valid"),
+    ),
+    CheckConstraint(
+        "enabled IN (0, 1)",
+        name=conv("ck_mobile_push_devices_enabled_valid"),
+    ),
+    Index("ix_mobile_push_devices_user_id", "user_id"),
+    ForeignKeyConstraint(
+        ["user_id"],
+        ["users.id"],
+        ondelete="RESTRICT",
+        onupdate="RESTRICT",
+    ),
+    ForeignKeyConstraint(
+        ["mobile_session_id"],
+        ["mobile_sessions.session_id"],
+        ondelete="RESTRICT",
+        onupdate="RESTRICT",
+    ),
+)
+
+
 Index("ix_mobile_sessions_user_id", mobile_sessions.c.user_id)
 Index("ix_workspaces_tenant_id", workspaces.c.tenant_id)
 Index("ix_chat_sessions_tenant_id_workspace_id", chat_sessions.c.tenant_id, chat_sessions.c.workspace_id)

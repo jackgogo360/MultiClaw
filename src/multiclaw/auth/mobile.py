@@ -166,6 +166,7 @@ async def mobile_reauth(body: VerifyRequest, request: Request):
 async def mobile_logout(request: Request):
     user_id, session_id = _require_mobile_session(request)
     async with AuthUnitOfWork(request.app.state.database) as uow:
+        await uow.mobile_push_devices.delete_for_session(mobile_session_id=session_id, user_id=user_id)
         await uow.mobile_sessions.revoke(session_id=session_id, user_id=user_id)
     return AuthResponse()
 

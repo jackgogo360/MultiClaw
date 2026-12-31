@@ -56,8 +56,14 @@ mock 邮件模式只跳过 provider 调用，不返回验证码，因此适合�
 | `POST /api/auth/mobile/logout` | 仅撤销当前设备会话，其他设备不受影响。 |
 | `POST /api/auth/mobile/deletion-recovery/{send-code,verify}` | 账号删除恢复；`verify` 在响应体返回 `recovery_token`。 |
 | `GET /api/mobile/bootstrap` | 公开，仅返回 `app_name`、`api_version`、`auth_modes`、`min_mobile_version`。 |
+| `POST /api/mobile/devices/register` | 仅限移动端 Bearer 会话；幂等注册 Expo 推送令牌与订阅事件（`awaiting_user`、`completed`、`failed`）。 |
+| `GET /api/mobile/devices/current` | 读取当前设备会话绑定的推送配置（不回显推送令牌）。 |
+| `PATCH /api/mobile/devices/{device_id}` | 启停推送或调整订阅事件列表（仅限设备所属用户）。 |
+| `DELETE /api/mobile/devices/{device_id}` | 注销推送设备（退出登录也会自动清理）。 |
 
 业务请求携带 `Authorization: Bearer <access_token>`。认证中间件采用双轨：只要请求带有任何认证 cookie（`token`、`csrf_token`、`recovery_token`），就走严格的 cookie + CSRF 轨道，`Authorization` 头不会绕过 CSRF；只有不带 cookie 的 Bearer 请求才走移动端轨道。移动端 token 带 `client=mobile` 与 `jti`，校验 `aud`、`exp`、`auth_epoch`、用户状态以及设备会话未被撤销，且不能作为浏览器 cookie 重放。
+
+推送默认关闭，需服务端开启 `mobile.push_enabled = true` 并配置密钥环。推送正文固定为通用提示，负载仅携带 `event` 与不透明路由标识（`session_id`、`run_id`、`approval_id`），绝不包含模型输出、代码、路径或工具入参。
 
 ## 会话：`/api/sessions`
 

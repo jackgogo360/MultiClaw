@@ -8,7 +8,7 @@ import json
 import logging
 import time
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
 from urllib.parse import urlsplit
 
 import httpx
@@ -21,6 +21,9 @@ from multiclaw.storage.repositories.automations import NotificationChannelRecord
 from multiclaw.storage.uow import TenantUnitOfWork
 from multiclaw.tenancy.context import TenantContext
 from multiclaw.tools.network_policy import NetworkPolicy, NetworkPolicyError
+
+if TYPE_CHECKING:
+    from multiclaw.mobile.push import MobilePushService
 
 logger = logging.getLogger(__name__)
 
@@ -138,8 +141,10 @@ class NotificationDispatcher:
         secret_keyring: DeploymentKeyring | None,
         network_policy: NetworkPolicy | None = None,
         client_factory: Callable[[], httpx.AsyncClient] | None = None,
+        mobile_push: MobilePushService | None = None,
     ) -> None:
         self._database = database
+        self._mobile_push = mobile_push
         self._secret_keyring = secret_keyring
         self._network_policy = network_policy or NetworkPolicy(allow_private_networks=False)
         self._client_factory = client_factory
@@ -154,6 +159,15 @@ class NotificationDispatcher:
         metadata: dict[str, Any] | None = None,
         channel_ids: list[str] | None = None,
     ) -> list[dict[str, Any]]:
+        # Mobile push only follows real run events, never targeted channel tests.
+        if self._mobile_push is not None and channel_ids is None:
+            meta = metadata or {}
+            self._mobile_push.schedule(
+                context.tenant_id,
+                event_type,
+                session_id=meta.get("session_id"),
+                run_id=meta.get("run_id"),
+            )
         if self._secret_keyring is None:
             return []
 
