@@ -943,7 +943,7 @@ def test_probe_interprets_behavioral_checks_with_exec_form_subprocess_calls(
     assert all(call["env"]["PATH"] == "/usr/bin:/bin" for call in calls)
     assert all(call["args"][0] == "/usr/bin/sandbox-exec" for call in calls)
     assert calls[0]["args"][-4:] == ["--", "/bin/sh", "-c", ":"]
-    assert calls[1]["args"][-4:] == ["--", "/usr/bin/python3", "-c", "pass"]
+    assert calls[1]["args"][-4:] == ["--", str(Path("/usr/bin/python3").resolve()), "-c", "pass"]
     assert all("mcp_stdio_local" not in str(call["args"]) for call in calls)
 
 

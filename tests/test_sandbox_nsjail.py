@@ -37,6 +37,10 @@ def _environment(tmp_path: Path) -> SandboxEnvironment:
     )
 
 
+# Hosts differ on whether python3 is a symlink; the backend requires canonical entrypoints.
+_PYTHON = Path("/usr/bin/python3").resolve()
+
+
 def _policy(
     *,
     name: str = "shell_workspace",
@@ -57,7 +61,7 @@ def _policy(
         }.get(name, "shell")
     default_entrypoints = {
         "shell_workspace": (Path("/bin/sh"),),
-        "code_exec_python": (Path("/usr/bin/python3"),),
+        "code_exec_python": (_PYTHON,),
         "mcp_stdio_local": (Path("/usr/bin/env"),),
     }
     return SandboxProfilePolicy(
@@ -155,7 +159,7 @@ def test_nsjail_launch_spec_rejects_noncanonical_exec_entrypoint_path(tmp_path: 
     symlink_entrypoint = tmp_path / "python-link"
     if symlink_entrypoint.exists():
         symlink_entrypoint.unlink()
-    symlink_entrypoint.symlink_to("/usr/bin/python3")
+    symlink_entrypoint.symlink_to(str(_PYTHON))
     request = SandboxExecRequest(
         tool_name="python",
         profile_name="code_exec_python",
@@ -173,7 +177,7 @@ def test_nsjail_launch_spec_rejects_noncanonical_exec_entrypoint_path(tmp_path: 
                 name="code_exec_python",
                 network_mode="disabled",
                 allow_subprocesses=False,
-                entrypoints=(Path("/usr/bin/python3"),),
+                entrypoints=(_PYTHON,),
             ),
             environment,
         )
@@ -188,7 +192,7 @@ def test_nsjail_launch_spec_preserves_exact_canonical_exec_argv(tmp_path: Path) 
         tool_name="python",
         profile_name="code_exec_python",
         mode="exec_argv",
-        argv=("/usr/bin/python3", "-c", "print('ok')"),
+        argv=(str(_PYTHON), "-c", "print('ok')"),
         workspace_root=workspace,
         cwd=workspace,
         timeout_seconds=5.0,
@@ -200,7 +204,7 @@ def test_nsjail_launch_spec_preserves_exact_canonical_exec_argv(tmp_path: Path) 
             name="code_exec_python",
             network_mode="disabled",
             allow_subprocesses=False,
-            entrypoints=(Path("/usr/bin/python3"),),
+            entrypoints=(_PYTHON,),
         ),
         environment,
     )
@@ -306,7 +310,7 @@ def test_nsjail_mount_type_semantics_use_real_filesystem_types(tmp_path: Path) -
     ("profile_name", "workspace_mode", "network_mode", "allow_subprocesses", "entrypoint"),
     [
         ("shell_workspace", "rw", "disabled", True, Path("/bin/sh")),
-        ("code_exec_python", "rw", "disabled", False, Path("/usr/bin/python3")),
+        ("code_exec_python", "rw", "disabled", False, _PYTHON),
         ("mcp_stdio_local", "ro", "disabled", False, Path("/usr/bin/env")),
     ],
 )
@@ -674,7 +678,7 @@ def test_nsjail_shell_wrapper_requires_bin_sh_policy_and_exec_entrypoint_is_allo
             _policy(
                 name="code_exec_python",
                 allow_subprocesses=False,
-                entrypoints=(Path("/usr/bin/python3"),),
+                entrypoints=(_PYTHON,),
             ),
             environment,
         )
@@ -818,7 +822,7 @@ def test_nsjail_probe_reports_capabilities_only_after_behavioral_proofs(
         _policy(
             name="code_exec_python",
             allow_subprocesses=False,
-            entrypoints=(Path("/usr/bin/python3"),),
+            entrypoints=(_PYTHON,),
         ),
     )
 
@@ -877,7 +881,7 @@ def test_nsjail_probe_fails_closed_on_timeout_and_sanitizes_reason(
         _policy(
             name="code_exec_python",
             allow_subprocesses=False,
-            entrypoints=(Path("/usr/bin/python3"),),
+            entrypoints=(_PYTHON,),
         ),
     )
 
@@ -916,7 +920,7 @@ def test_nsjail_probe_rejects_generic_nonzero_without_denial_marker(
         _policy(
             name="code_exec_python",
             allow_subprocesses=False,
-            entrypoints=(Path("/usr/bin/python3"),),
+            entrypoints=(_PYTHON,),
         ),
     )
 
@@ -982,7 +986,7 @@ def test_nsjail_probe_closes_loopback_listener_on_success(
         _policy(
             name="code_exec_python",
             allow_subprocesses=False,
-            entrypoints=(Path("/usr/bin/python3"),),
+            entrypoints=(_PYTHON,),
         ),
     )
 
