@@ -103,6 +103,8 @@ from multiclaw.api.sessions import router as sessions_router
 from multiclaw.auth.cleanup import AuthCleanupWorker
 from multiclaw.auth.middleware import AuthMiddleware
 from multiclaw.auth.models import build_auth_runtime
+from multiclaw.auth.mobile import public_router as mobile_public_router
+from multiclaw.auth.mobile import router as mobile_auth_router
 from multiclaw.auth.router import router as auth_router
 from multiclaw.config import Settings
 from multiclaw.deletion.service import DeletionService
@@ -850,6 +852,9 @@ app = FastAPI(title="MultiClaw", lifespan=lifespan)
 app.add_middleware(AuthMiddleware)
 app.include_router(auth_router)
 app.include_router(auth_router, prefix="/api")
+app.include_router(mobile_auth_router)
+app.include_router(mobile_auth_router, prefix="/api")
+app.include_router(mobile_public_router, prefix="/api")
 app.include_router(account_router)
 app.include_router(health_router)
 app.include_router(approvals_router)

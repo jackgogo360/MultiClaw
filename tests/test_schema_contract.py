@@ -32,6 +32,7 @@ EXPECTED_TABLES = {
     "knowledge_chunks",
     "knowledge_collections",
     "knowledge_documents",
+    "mobile_sessions",
     "memory_entries",
     "notification_channels",
     "permission_rules",

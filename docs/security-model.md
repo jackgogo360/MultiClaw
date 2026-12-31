@@ -29,6 +29,10 @@
 
 JWT signing key 同时影响 session、recovery token 和验证码摘要，必须至少 32 字节并稳定保存。环境与文件来源必须恰好一个。
 
+## 移动端 Bearer 轨道
+
+原生客户端通过 `Authorization: Bearer` 认证，token 绑定 `mobile_sessions` 中可撤销的设备会话。该轨道仅在请求不带任何认证 cookie 时启用，因此浏览器的 cookie + CSRF 保护不被削弱：带 cookie 的请求即使携带 `Authorization` 头也必须通过 Origin 与 CSRF 校验。浏览器 token 不能作为 Bearer 使用，移动端 token 也不能作为 cookie 使用。账号删除清理会一并删除该用户的设备会话。
+
 ## CSRF 与浏览器边界
 
 所有非 GET/HEAD/OPTIONS 请求都必须通过：

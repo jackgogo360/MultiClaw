@@ -985,6 +985,30 @@ verification_codes = Table(
 )
 
 
+mobile_sessions = Table(
+    "mobile_sessions",
+    metadata,
+    Column("session_id", UUID_CHAR, primary_key=True),
+    Column("user_id", UUID_CHAR, nullable=False),
+    Column("device_name", String(128), nullable=False),
+    Column("platform", String(16), nullable=False),
+    Column("created_at", BIGINT, nullable=False),
+    Column("expires_at", BIGINT, nullable=False),
+    Column("revoked_at", BIGINT, nullable=True),
+    CheckConstraint(
+        "platform IN ('ios', 'android')",
+        name=conv("ck_mobile_sessions_mobile_sessions_platform_valid"),
+    ),
+    ForeignKeyConstraint(
+        ["user_id"],
+        ["users.id"],
+        ondelete="RESTRICT",
+        onupdate="RESTRICT",
+    ),
+)
+
+
+Index("ix_mobile_sessions_user_id", mobile_sessions.c.user_id)
 Index("ix_workspaces_tenant_id", workspaces.c.tenant_id)
 Index("ix_chat_sessions_tenant_id_workspace_id", chat_sessions.c.tenant_id, chat_sessions.c.workspace_id)
 Index(

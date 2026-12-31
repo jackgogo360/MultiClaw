@@ -312,6 +312,21 @@ async def send_deletion_recovery_code(body: SendCodeRequest, request: Request):
 
 @router.post("/deletion-recovery/verify", response_model=AuthResponse)
 async def verify_deletion_recovery_code(body: VerifyRequest, request: Request, response: Response):
+    token = await issue_deletion_recovery_token(body, request)
+    response.set_cookie(
+        key=RECOVERY_COOKIE_NAME,
+        value=token,
+        secure=_secure_cookie(request),
+        httponly=True,
+        samesite="lax",
+        max_age=DELETION_RECOVERY_TOKEN_TTL_SECONDS,
+        path="/",
+    )
+    _set_csrf_cookie(request, response, generate_token())
+    return AuthResponse()
+
+
+async def issue_deletion_recovery_token(body: VerifyRequest, request: Request) -> str:
     email = body.email.strip().lower()
     code = body.code.strip()
     if len(code) != 6 or not code.isdigit():
@@ -356,24 +371,13 @@ async def verify_deletion_recovery_code(body: VerifyRequest, request: Request, r
             raise HTTPException(status_code=401, detail="Invalid or expired verification code")
         now_seconds = now_ms // 1000
 
-    token = _make_deletion_recovery_jwt(
+    return _make_deletion_recovery_jwt(
         user_id=str(row["id"]),
         email=str(row["email"]),
         job_id=str(row["job_id"]),
         signing_key=request.app.state.auth.signing_key,
         issued_at=now_seconds,
     )
-    response.set_cookie(
-        key=RECOVERY_COOKIE_NAME,
-        value=token,
-        secure=_secure_cookie(request),
-        httponly=True,
-        samesite="lax",
-        max_age=DELETION_RECOVERY_TOKEN_TTL_SECONDS,
-        path="/",
-    )
-    _set_csrf_cookie(request, response, generate_token())
-    return AuthResponse()
 
 
 @router.post("/logout", response_model=AuthResponse)

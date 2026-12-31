@@ -19,7 +19,7 @@ from multiclaw.auth.models import (
     digests_match,
 )
 from multiclaw.storage.dialect import MySQLDialect, SQLiteDialect
-from multiclaw.storage.schema import users, verification_codes, workspaces
+from multiclaw.storage.schema import mobile_sessions, users, verification_codes, workspaces
 from multiclaw.tenancy.context import TenantContext
 
 
@@ -412,3 +412,62 @@ class WorkspaceRepository(_ConnectionBoundRepository):
         )
         row = result.mappings().one()
         return WorkspaceRecord.from_row(row)
+
+
+class MobileSessionRepository(_ConnectionBoundRepository):
+    """Per-device revocable sessions backing mobile Bearer tokens."""
+
+    async def create(
+        self,
+        *,
+        user_id: str,
+        device_name: str,
+        platform: str,
+        ttl_seconds: int,
+    ) -> tuple[str, int]:
+        now_ms = await self._db_now_ms()
+        session_id = str(uuid4())
+        expires_at = now_ms + ttl_seconds * 1000
+        await self._conn.execute(
+            insert(mobile_sessions).values(
+                session_id=session_id,
+                user_id=user_id,
+                device_name=device_name,
+                platform=platform,
+                created_at=now_ms,
+                expires_at=expires_at,
+                revoked_at=None,
+            )
+        )
+        return session_id, expires_at
+
+    async def is_active(self, *, session_id: str, user_id: str) -> bool:
+        now_ms = await self._db_now_ms()
+        result = await self._conn.execute(
+            select(mobile_sessions.c.session_id)
+            .where(
+                mobile_sessions.c.session_id == session_id,
+                mobile_sessions.c.user_id == user_id,
+                mobile_sessions.c.revoked_at.is_(None),
+                mobile_sessions.c.expires_at > now_ms,
+            )
+            .limit(1)
+        )
+        return result.first() is not None
+
+    async def revoke(self, *, session_id: str, user_id: str) -> bool:
+        now_ms = await self._db_now_ms()
+        result = await self._conn.execute(
+            update(mobile_sessions)
+            .where(
+                mobile_sessions.c.session_id == session_id,
+                mobile_sessions.c.user_id == user_id,
+                mobile_sessions.c.revoked_at.is_(None),
+            )
+            .values(revoked_at=now_ms)
+        )
+        return bool(result.rowcount)
+
+    async def _db_now_ms(self) -> int:
+        result = await self._conn.execute(select(self._dialect.db_now_ms()))
+        return int(result.scalar_one())

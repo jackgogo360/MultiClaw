@@ -44,6 +44,21 @@
 
 mock 邮件模式只跳过 provider 调用，不返回验证码，因此适合启动验证、不适合交互式登录。验证码按 `login` 与 `deletion_recovery` 用途隔离，不能跨用途使用。
 
+## 移动端认证：`/api/auth/mobile`
+
+原生 iOS/Android 客户端使用 Bearer token，不使用 cookie，也不需要 CSRF。所有 `/api/auth/mobile/*` 端点都不会 `Set-Cookie`。
+
+| 端点 | 说明 |
+| --- | --- |
+| `POST /api/auth/mobile/send-code` | 与网页相同的邮箱验证码发送与限流。 |
+| `POST /api/auth/mobile/verify` | 请求 `{email, code, device_name, platform: ios\|android}`，返回 `{token_type, access_token, expires_at, user_id, email}`，并创建可单设备撤销的 `mobile_sessions` 记录（30 天）。 |
+| `POST /api/auth/mobile/reauth` | 已登录设备用新验证码重新验证，返回同一设备会话的新 `iat` token，用于敏感操作的近期认证。 |
+| `POST /api/auth/mobile/logout` | 仅撤销当前设备会话，其他设备不受影响。 |
+| `POST /api/auth/mobile/deletion-recovery/{send-code,verify}` | 账号删除恢复；`verify` 在响应体返回 `recovery_token`。 |
+| `GET /api/mobile/bootstrap` | 公开，仅返回 `app_name`、`api_version`、`auth_modes`、`min_mobile_version`。 |
+
+业务请求携带 `Authorization: Bearer <access_token>`。认证中间件采用双轨：只要请求带有任何认证 cookie（`token`、`csrf_token`、`recovery_token`），就走严格的 cookie + CSRF 轨道，`Authorization` 头不会绕过 CSRF；只有不带 cookie 的 Bearer 请求才走移动端轨道。移动端 token 带 `client=mobile` 与 `jti`，校验 `aud`、`exp`、`auth_epoch`、用户状态以及设备会话未被撤销，且不能作为浏览器 cookie 重放。
+
 ## 会话：`/api/sessions`
 
 全部路由需要有效会话，并自动限制到登录用户的默认工作区。
