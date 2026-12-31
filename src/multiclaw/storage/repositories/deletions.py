@@ -26,6 +26,8 @@ from multiclaw.storage.schema import (
     tool_executions,
     user_secrets,
     users,
+    mobile_push_devices,
+    mobile_sessions,
     verification_codes,
     workspaces,
 )
@@ -691,6 +693,8 @@ class DeletionJobRepository(_ScopedDeletionRepository):
         await self._conn.execute(delete(knowledge_chunks).where(knowledge_chunks.c.tenant_id == scoped_tenant_id))
         await self._conn.execute(delete(knowledge_documents).where(knowledge_documents.c.tenant_id == scoped_tenant_id))
         await self._conn.execute(delete(knowledge_collections).where(knowledge_collections.c.tenant_id == scoped_tenant_id))
+        await self._conn.execute(delete(mobile_push_devices).where(mobile_push_devices.c.user_id == scoped_tenant_id))
+        await self._conn.execute(delete(mobile_sessions).where(mobile_sessions.c.user_id == scoped_tenant_id))
         await self._conn.execute(delete(workspaces).where(workspaces.c.tenant_id == scoped_tenant_id))
         await self._conn.execute(
             delete(verification_codes).where(

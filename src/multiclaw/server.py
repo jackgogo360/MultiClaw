@@ -103,6 +103,9 @@ from multiclaw.api.sessions import router as sessions_router
 from multiclaw.auth.cleanup import AuthCleanupWorker
 from multiclaw.auth.middleware import AuthMiddleware
 from multiclaw.auth.models import build_auth_runtime
+from multiclaw.auth.mobile import public_router as mobile_public_router
+from multiclaw.auth.mobile import router as mobile_auth_router
+from multiclaw.mobile.devices import router as mobile_devices_router
 from multiclaw.auth.router import router as auth_router
 from multiclaw.config import Settings
 from multiclaw.deletion.service import DeletionService
@@ -629,9 +632,23 @@ async def lifespan(app: FastAPI):
         from multiclaw.automations.channels import NotificationDispatcher
         from multiclaw.automations.worker import TriggerSchedulerWorker
 
+        from multiclaw.mobile.push import MobilePushService, RunPushNotifier
+
+        mobile_push = MobilePushService(
+            database=runtime_factory.database,
+            settings=runtime_factory.settings.mobile,
+            keyring=app.state.secret_keyring,
+        )
+        app.state.mobile_push = mobile_push
+        app.state.background_runs.run_notifier = RunPushNotifier(
+            mobile_push,
+            database=runtime_factory.database,
+            settings=runtime_factory.settings,
+        )
         notification_dispatcher = NotificationDispatcher(
             database=runtime_factory.database,
             secret_keyring=app.state.secret_keyring,
+            mobile_push=mobile_push,
         )
         trigger_scheduler = TriggerSchedulerWorker(
             database=runtime_factory.database,
@@ -789,6 +806,13 @@ async def lifespan(app: FastAPI):
             except BaseException as error:
                 primary = error
 
+        mobile_push = getattr(app.state, "mobile_push", None)
+        if mobile_push is not None:
+            try:
+                await mobile_push.close()
+            except BaseException as error:
+                primary = error
+
         if recovery_stop is not None:
             recovery_stop.set()
         if deletion_stop is not None:
@@ -850,6 +874,10 @@ app = FastAPI(title="MultiClaw", lifespan=lifespan)
 app.add_middleware(AuthMiddleware)
 app.include_router(auth_router)
 app.include_router(auth_router, prefix="/api")
+app.include_router(mobile_auth_router)
+app.include_router(mobile_auth_router, prefix="/api")
+app.include_router(mobile_public_router, prefix="/api")
+app.include_router(mobile_devices_router, prefix="/api")
 app.include_router(account_router)
 app.include_router(health_router)
 app.include_router(approvals_router)

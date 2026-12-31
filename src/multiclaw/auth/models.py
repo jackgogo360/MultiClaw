@@ -6,7 +6,7 @@ import stat
 from pathlib import Path
 import secrets
 import uuid
-from typing import Any, Mapping
+from typing import Any, Literal, Mapping
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field
@@ -21,6 +21,8 @@ LOGIN_CODE_PURPOSE = "login"
 DELETION_RECOVERY_CODE_PURPOSE = "deletion_recovery"
 VERIFICATION_CODE_KEY_CONTEXT = b"multiclaw.verification-code-key.v1"
 SESSION_TTL_SECONDS = 10 * 24 * 60 * 60
+MOBILE_SESSION_TTL_SECONDS = 30 * 24 * 60 * 60
+MOBILE_CLIENT_CLAIM = "mobile"
 VERIFICATION_CODE_TTL_SECONDS = 15 * 60
 DELETION_RECOVERY_TOKEN_TTL_SECONDS = 10 * 60
 RECENT_AUTH_MAX_AGE_SECONDS = 5 * 60
@@ -158,6 +160,27 @@ class SendCodeRequest(BaseModel):
 class VerifyRequest(BaseModel):
     email: str
     code: str
+
+
+class MobileVerifyRequest(BaseModel):
+    email: str
+    code: str
+    device_name: str = Field(default="mobile device", max_length=128)
+    platform: Literal["ios", "android"]
+
+
+class MobileTokenResponse(BaseModel):
+    token_type: str = "Bearer"
+    access_token: str
+    expires_at: int
+    user_id: str
+    email: str
+
+
+class MobileRecoveryTokenResponse(BaseModel):
+    token_type: str = "Bearer"
+    recovery_token: str
+    expires_in: int
 
 
 class AuthResponse(BaseModel):

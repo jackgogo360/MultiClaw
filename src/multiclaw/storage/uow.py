@@ -9,6 +9,8 @@ from multiclaw.config.settings import PlanningSettings, WorkflowSettings
 from multiclaw.storage.engine import Database
 from multiclaw.storage.repositories.auth import (
     AuthUserRepository,
+    MobilePushDeviceRepository,
+    MobileSessionRepository,
     TenantUserRepository,
     VerificationCodeRepository,
     WorkspaceRepository,
@@ -178,6 +180,8 @@ class _BaseUnitOfWork(Generic[SelfType]):
 class AuthUnitOfWork(_BaseUnitOfWork["AuthUnitOfWork"]):
     users: AuthUserRepository
     verification_codes: VerificationCodeRepository
+    mobile_sessions: MobileSessionRepository
+    mobile_push_devices: MobilePushDeviceRepository
 
     def __init__(self, database: Database, *, read_only: bool = False) -> None:
         super().__init__(database, read_only=read_only)
@@ -185,6 +189,8 @@ class AuthUnitOfWork(_BaseUnitOfWork["AuthUnitOfWork"]):
     def _bind_repositories(self) -> None:
         assert self.conn is not None
         self.users = AuthUserRepository(self.conn, self._database.dialect)
+        self.mobile_sessions = MobileSessionRepository(self.conn, self._database.dialect)
+        self.mobile_push_devices = MobilePushDeviceRepository(self.conn, self._database.dialect)
         self.verification_codes = VerificationCodeRepository(self.conn, self._database.dialect)
         self.verification_codes.attach_cleanup_registrar(self._register_after_tx_cleanup)
 

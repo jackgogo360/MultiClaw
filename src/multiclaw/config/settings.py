@@ -301,6 +301,19 @@ class ResendSettings(BaseModel):
     mock: bool = False
 
 
+class MobileSettings(BaseModel):
+    """Native mobile client options.
+
+    Push delivery goes through the Expo push service, which relays to APNs/FCM.
+    It is off by default because it sends (desensitized) notifications to a
+    third-party endpoint.
+    """
+
+    push_enabled: bool = False
+    expo_push_url: str = "https://exp.host/--/api/v2/push/send"
+    expo_access_token: str = ""
+
+
 class ObservabilitySettings(BaseModel):
     prometheus_enabled: bool = True
     metrics_token: str = ""
@@ -336,6 +349,7 @@ class Settings(BaseSettings):
     brevo: BrevoSettings = Field(default_factory=BrevoSettings)
     resend: ResendSettings = Field(default_factory=ResendSettings)
     mcp: McpSettings = Field(default_factory=McpSettings)
+    mobile: MobileSettings = Field(default_factory=MobileSettings)
     observability: ObservabilitySettings = Field(default_factory=ObservabilitySettings)
 
     def __init__(self, _config_file: str | None = None, **kwargs: Any):

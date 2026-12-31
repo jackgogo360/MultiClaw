@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import cast
@@ -19,7 +20,14 @@ from multiclaw.auth.models import (
     digests_match,
 )
 from multiclaw.storage.dialect import MySQLDialect, SQLiteDialect
-from multiclaw.storage.schema import users, verification_codes, workspaces
+from multiclaw.secrets.envelope import EncryptedSecretRecord
+from multiclaw.storage.schema import (
+    mobile_push_devices,
+    mobile_sessions,
+    users,
+    verification_codes,
+    workspaces,
+)
 from multiclaw.tenancy.context import TenantContext
 
 
@@ -412,3 +420,267 @@ class WorkspaceRepository(_ConnectionBoundRepository):
         )
         row = result.mappings().one()
         return WorkspaceRecord.from_row(row)
+
+
+@dataclass(frozen=True, slots=True)
+class MobilePushDeviceRecord:
+    device_id: str
+    user_id: str
+    mobile_session_id: str
+    platform: str
+    provider: str
+    events: tuple[str, ...]
+    enabled: bool
+    token_digest: str
+    secret_id: str
+    envelope: EncryptedSecretRecord
+    created_at: int
+    updated_at: int
+
+
+def _push_device_from_row(m: object) -> MobilePushDeviceRecord:
+    row = cast(dict, m)
+    return MobilePushDeviceRecord(
+        device_id=str(row["device_id"]),
+        user_id=str(row["user_id"]),
+        mobile_session_id=str(row["mobile_session_id"]),
+        platform=str(row["platform"]),
+        provider=str(row["provider"]),
+        events=tuple(str(e) for e in json.loads(row["events_json"] or "[]")),
+        enabled=bool(int(row["enabled"])),
+        token_digest=str(row["token_digest"]),
+        secret_id=str(row["secret_id"]),
+        envelope=EncryptedSecretRecord(
+            key_provider_name=str(row["key_provider_name"]),
+            format_version=int(row["format_version"]),
+            algorithm=str(row["algorithm"]),
+            key_version=int(row["key_version"]),
+            nonce=bytes(row["nonce"]),
+            ciphertext=bytes(row["ciphertext"]),
+        ),
+        created_at=int(row["created_at"]),
+        updated_at=int(row["updated_at"]),
+    )
+
+
+class MobilePushDeviceRepository(_ConnectionBoundRepository):
+    """Push registrations; at most one per mobile session and one per token."""
+
+    async def upsert(
+        self,
+        *,
+        user_id: str,
+        mobile_session_id: str,
+        platform: str,
+        provider: str,
+        events: tuple[str, ...],
+        token_digest: str,
+        secret_id: str,
+        envelope: EncryptedSecretRecord,
+    ) -> MobilePushDeviceRecord:
+        now_ms = await self._db_now_ms()
+        # A token re-registered from a new login moves to the new device session.
+        await self._conn.execute(
+            delete(mobile_push_devices).where(
+                mobile_push_devices.c.token_digest == token_digest,
+                mobile_push_devices.c.mobile_session_id != mobile_session_id,
+            )
+        )
+        values = {
+            "platform": platform,
+            "provider": provider,
+            "events_json": json.dumps(list(events)),
+            "enabled": 1,
+            "token_digest": token_digest,
+            "secret_id": secret_id,
+            "key_provider_name": envelope.key_provider_name,
+            "format_version": envelope.format_version,
+            "algorithm": envelope.algorithm,
+            "key_version": envelope.key_version,
+            "nonce": envelope.nonce,
+            "ciphertext": envelope.ciphertext,
+            "updated_at": now_ms,
+        }
+        existing = await self.get_for_session(mobile_session_id=mobile_session_id, user_id=user_id)
+        if existing is not None:
+            await self._conn.execute(
+                update(mobile_push_devices)
+                .where(mobile_push_devices.c.device_id == existing.device_id)
+                .values(**values)
+            )
+            device_id = existing.device_id
+        else:
+            device_id = str(uuid4())
+            await self._conn.execute(
+                insert(mobile_push_devices).values(
+                    device_id=device_id,
+                    user_id=user_id,
+                    mobile_session_id=mobile_session_id,
+                    created_at=now_ms,
+                    **values,
+                )
+            )
+        record = await self.get(device_id=device_id, user_id=user_id)
+        assert record is not None
+        return record
+
+    async def get(self, *, device_id: str, user_id: str) -> MobilePushDeviceRecord | None:
+        result = await self._conn.execute(
+            select(mobile_push_devices).where(
+                mobile_push_devices.c.device_id == device_id,
+                mobile_push_devices.c.user_id == user_id,
+            )
+        )
+        row = result.mappings().first()
+        return None if row is None else _push_device_from_row(row)
+
+    async def get_for_session(self, *, mobile_session_id: str, user_id: str) -> MobilePushDeviceRecord | None:
+        result = await self._conn.execute(
+            select(mobile_push_devices).where(
+                mobile_push_devices.c.mobile_session_id == mobile_session_id,
+                mobile_push_devices.c.user_id == user_id,
+            )
+        )
+        row = result.mappings().first()
+        return None if row is None else _push_device_from_row(row)
+
+    async def update_preferences(
+        self,
+        *,
+        device_id: str,
+        user_id: str,
+        enabled: bool | None = None,
+        events: tuple[str, ...] | None = None,
+    ) -> MobilePushDeviceRecord | None:
+        values: dict[str, object] = {"updated_at": await self._db_now_ms()}
+        if enabled is not None:
+            values["enabled"] = 1 if enabled else 0
+        if events is not None:
+            values["events_json"] = json.dumps(list(events))
+        result = await self._conn.execute(
+            update(mobile_push_devices)
+            .where(
+                mobile_push_devices.c.device_id == device_id,
+                mobile_push_devices.c.user_id == user_id,
+            )
+            .values(**values)
+        )
+        if not result.rowcount:
+            return None
+        return await self.get(device_id=device_id, user_id=user_id)
+
+    async def delete(self, *, device_id: str, user_id: str) -> bool:
+        result = await self._conn.execute(
+            delete(mobile_push_devices).where(
+                mobile_push_devices.c.device_id == device_id,
+                mobile_push_devices.c.user_id == user_id,
+            )
+        )
+        return bool(result.rowcount)
+
+    async def delete_for_session(self, *, mobile_session_id: str, user_id: str) -> None:
+        await self._conn.execute(
+            delete(mobile_push_devices).where(
+                mobile_push_devices.c.mobile_session_id == mobile_session_id,
+                mobile_push_devices.c.user_id == user_id,
+            )
+        )
+
+    async def disable(self, *, device_id: str) -> None:
+        await self._conn.execute(
+            update(mobile_push_devices)
+            .where(mobile_push_devices.c.device_id == device_id)
+            .values(enabled=0, updated_at=await self._db_now_ms())
+        )
+
+    async def list_deliverable(self, *, user_id: str, event: str) -> list[MobilePushDeviceRecord]:
+        """Enabled devices whose mobile session is still active and subscribed to ``event``."""
+        now_ms = await self._db_now_ms()
+        result = await self._conn.execute(
+            select(mobile_push_devices)
+            .join(
+                mobile_sessions,
+                mobile_sessions.c.session_id == mobile_push_devices.c.mobile_session_id,
+            )
+            .where(
+                mobile_push_devices.c.user_id == user_id,
+                mobile_push_devices.c.enabled == 1,
+                mobile_sessions.c.user_id == user_id,
+                mobile_sessions.c.revoked_at.is_(None),
+                mobile_sessions.c.expires_at > now_ms,
+            )
+        )
+        records = [_push_device_from_row(row) for row in result.mappings()]
+        return [record for record in records if event in record.events]
+
+    async def _db_now_ms(self) -> int:
+        result = await self._conn.execute(select(self._dialect.db_now_ms()))
+        return int(result.scalar_one())
+
+
+class MobileSessionRepository(_ConnectionBoundRepository):
+    """Per-device revocable sessions backing mobile Bearer tokens."""
+
+    async def create(
+        self,
+        *,
+        user_id: str,
+        device_name: str,
+        platform: str,
+        ttl_seconds: int,
+    ) -> tuple[str, int]:
+        now_ms = await self._db_now_ms()
+        session_id = str(uuid4())
+        expires_at = now_ms + ttl_seconds * 1000
+        await self._conn.execute(
+            insert(mobile_sessions).values(
+                session_id=session_id,
+                user_id=user_id,
+                device_name=device_name,
+                platform=platform,
+                created_at=now_ms,
+                expires_at=expires_at,
+                revoked_at=None,
+            )
+        )
+        return session_id, expires_at
+
+    async def is_active(self, *, session_id: str, user_id: str) -> bool:
+        now_ms = await self._db_now_ms()
+        result = await self._conn.execute(
+            select(mobile_sessions.c.session_id)
+            .where(
+                mobile_sessions.c.session_id == session_id,
+                mobile_sessions.c.user_id == user_id,
+                mobile_sessions.c.revoked_at.is_(None),
+                mobile_sessions.c.expires_at > now_ms,
+            )
+            .limit(1)
+        )
+        return result.first() is not None
+
+    async def platform_for(self, *, session_id: str, user_id: str) -> str:
+        result = await self._conn.execute(
+            select(mobile_sessions.c.platform).where(
+                mobile_sessions.c.session_id == session_id,
+                mobile_sessions.c.user_id == user_id,
+            )
+        )
+        return str(result.scalar_one())
+
+    async def revoke(self, *, session_id: str, user_id: str) -> bool:
+        now_ms = await self._db_now_ms()
+        result = await self._conn.execute(
+            update(mobile_sessions)
+            .where(
+                mobile_sessions.c.session_id == session_id,
+                mobile_sessions.c.user_id == user_id,
+                mobile_sessions.c.revoked_at.is_(None),
+            )
+            .values(revoked_at=now_ms)
+        )
+        return bool(result.rowcount)
+
+    async def _db_now_ms(self) -> int:
+        result = await self._conn.execute(select(self._dialect.db_now_ms()))
+        return int(result.scalar_one())
