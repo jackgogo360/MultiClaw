@@ -206,7 +206,7 @@ JSON 合约：
 |---|---|---|
 | `evolution.enabled` | `false` | 总开关 |
 | `evolution.mode` | `observe_only` | `observe_only` 仅归档脱敏 Trace；`propose_only` 生成并验证提案但不自动生效；`auto_tier1` 允许硬验证通过的 Tier 1 Skill 自动激活 |
-| `evolution.allowed_tiers` | `["tier1"]` | 允许触发提案的层级：`tier1`、`tier2`、`tier3a` |
+| `evolution.allowed_tiers` | `["tier1"]` | 允许触发提案的层级：`tier1`、`tier2`、`tier3a`；`tier3a` 仅允许调节白名单参数 `no_progress_repeat_limit`、`reflection_max_attempts`，需注入外部 `BenchmarkRunner` 且永不自动批准 |
 | `evolution.proposer_model` | `""` | 提案模型路由名，空值使用默认模型 |
 | `evolution.daily_token_budget` | `100000` / `>=0` | 单租户每日演化专用 Token 限额 |
 | `evolution.max_proposals_per_day` | `10` / `1..100` | 单工作区每日提案上限 |

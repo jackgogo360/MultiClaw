@@ -7,8 +7,10 @@ import logging
 from pathlib import Path
 from typing import Any
 
+from multiclaw.evolution import harness_params
+from multiclaw.evolution.benchmark import BenchmarkRunner, dual_baseline_gate
 from multiclaw.evolution.collector import TraceCollector
-from multiclaw.evolution.errors import EvolutionConflict
+from multiclaw.evolution.errors import EvolutionConflict, EvolutionNotFound
 from multiclaw.evolution.experience import ExperienceHit, ExperienceStore
 from multiclaw.evolution.models import TraceRecord
 from multiclaw.evolution.proposer import SkillProposer
@@ -22,7 +24,9 @@ logger = logging.getLogger(__name__)
 
 class EvolutionService:
     def __init__(self, database: Any, settings: Any, *, proposer: SkillProposer | None = None,
-                 replay: ReplayRunner | None = None, workspace_resolver: Any = None) -> None:
+                 replay: ReplayRunner | None = None, workspace_resolver: Any = None,
+                 benchmark: BenchmarkRunner | None = None) -> None:
+        self._benchmark = benchmark
         self._database = database
         self._settings = settings
         self._collector = TraceCollector(settings)
@@ -205,11 +209,62 @@ class EvolutionService:
             raise EvolutionConflict("candidate digest mismatch")
         if context.tenant_id in self._revoked:
             raise EvolutionConflict("tenant revoked")
-        if proposal["target_tier"] != "tier1" or "tier1" not in self._settings.allowed_tiers:
+        tier = proposal["target_tier"]
+        if tier not in ("tier1", "tier3a") or tier not in self._settings.allowed_tiers:
             raise EvolutionConflict("tier not enabled")
+        if tier == "tier3a" and automatic:
+            raise EvolutionConflict("tier3a requires manual approval")
         return await self.registry.activate(
             context, proposal_id, expected_version=expected_version,
             max_active_per_tier=self._settings.max_auto_skills_per_workspace, allowed_from={"verified"})
+
+    async def propose_params(self, context: TenantContext, *, trace_id: str, params: dict[str, Any],
+                             rationale: str = "") -> dict[str, Any]:
+        """Submit a Tier 3a candidate; it can only reach ``verified`` via the external benchmark gate
+        and is never auto-approved regardless of mode."""
+        if not self.enabled or "tier3a" not in self._settings.allowed_tiers or context.tenant_id in self._revoked:
+            raise EvolutionConflict("tier not enabled")
+        clean = harness_params.validate_params(params)
+        registry = self.registry
+        trace = await registry.get_trace(context, trace_id)
+        if trace is None:
+            raise EvolutionNotFound("trace not found")
+        digest = harness_params.params_digest(clean)
+        if await registry.is_regretted(context, digest):
+            raise EvolutionConflict("identical candidate was previously rejected")
+        active = [a for a in await registry.list_artifacts(context, tier="tier3a", active_only=True)
+                  if a["target_key"] == harness_params.TARGET_KEY]
+        base = active[0] if active else None
+        proposal = await registry.create_proposal(
+            context, trace_id=trace_id, tier="tier3a", target_key=harness_params.TARGET_KEY,
+            signature=trace["failure_signature"], candidate_digest=digest,
+            payload={"action": "update" if base else "create", "params": clean,
+                     "content": harness_params.canonical(clean)},
+            rationale=rationale[:1000], base_artifact_id=base["artifact_id"] if base else None,
+            base_digest=base["content_digest"] if base else None, search_tokens=0)
+        pid = proposal["proposal_id"]
+        proposal = await registry.transition(context, pid, expected_version=proposal["version"],
+                                             allowed_from={"draft"}, to="verifying")
+        report = None
+        if self._benchmark is not None:
+            try:
+                previous = json.loads(base["content_payload"]) if base else None
+                anchors = await registry.eval_anchors(context, self._settings.max_regression_anchors)
+                report = await dual_baseline_gate(self._benchmark, clean, previous, anchors)
+            except Exception as error:
+                logger.warning("evolution benchmark failed error_type=%s", type(error).__name__)
+        if report is None:
+            return await registry.transition(context, pid, expected_version=proposal["version"],
+                                             allowed_from={"verifying"}, to="failed")
+        await registry.add_verification(context, pid, {
+            "verifier_level": "L1", "replay_runs": report.tasks, "replay_passes": round(report.candidate * report.tasks),
+            "regression_total": report.tasks, "regression_passes": round(report.v0 * report.tasks),
+            "baseline_tokens_avg": None, "candidate_tokens_avg": None, "break_even_tasks": None,
+            "safety_checks": {"dual_baseline": {"candidate": report.candidate, "v0": report.v0,
+                                                 "previous": report.previous}},
+            "passed": report.passed, "reasons": report.reasons})
+        return await registry.transition(context, pid, expected_version=proposal["version"],
+                                         allowed_from={"verifying"}, to="verified" if report.passed else "rejected")
 
     async def reject(self, context: TenantContext, proposal_id: str, *, expected_version: int) -> dict[str, Any]:
         return await self.registry.transition(context, proposal_id, expected_version=expected_version,

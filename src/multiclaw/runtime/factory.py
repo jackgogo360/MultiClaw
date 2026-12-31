@@ -193,6 +193,8 @@ class RuntimeFactory:
                 settings=self.settings,
                 generator=plan_generator,
             )
+            overrides = await self._harness_overrides(context)
+            extra = {"harness_overrides": overrides} if overrides else {}
             agent = self._build_agent(
                 registry,
                 scheduler,
@@ -200,6 +202,7 @@ class RuntimeFactory:
                 skill_manager,
                 router=router,
                 planner=plan_generator,
+                **extra,
             )
         except BaseException as primary:
             self._cleanup_create_failure(
@@ -329,9 +332,17 @@ class RuntimeFactory:
         *,
         router: ModelRouter,
         planner: PlanGenerator,
+        harness_overrides: dict[str, int] | None = None,
     ) -> MultiClawAgent:
+        settings = self.settings
+        if harness_overrides:
+            from multiclaw.evolution.harness_params import apply_params
+            try:
+                settings = apply_params(self.settings, harness_overrides)
+            except Exception as error:
+                logger.warning("harness params rejected error_type=%s", type(error).__name__)
         agent = MultiClawAgent(
-            settings=self.settings,
+            settings=settings,
             router=router,
             registry=registry,
             scheduler=scheduler,
@@ -344,6 +355,12 @@ class RuntimeFactory:
         if provider is not None:
             agent.context_builder.experience_provider = provider
         return agent
+
+    async def _harness_overrides(self, context: TenantContext) -> dict[str, int]:
+        facade = getattr(self, "evolution_facade", None)
+        if facade is None:
+            return {}
+        return await facade.harness_params(context)
 
     async def _attach_evolved_skills(self, skill_manager: SkillManager, context: TenantContext) -> None:
         """Freeze the active evolved Skill snapshot into this runtime; failures never block creation."""

@@ -497,3 +497,13 @@ stateDiagram-v2
 | **隔离试跑与 CAS 防覆盖** | 非 Git 工作区 Staging Snapshot 忽略 symlink 与 `.env*`；激活晋升时若人工已修改目标 Skill 导致 `base_digest` 变化，必须冲突拒绝（`409`） |
 | **恢复与账号清除** | 演进后台 Run 在服务重启时正确恢复或安全终止；账号删除后 `DeletionWorker` 彻底清除所有 `evolution_*` 表与 `.evolution-workspaces` 目录 |
 | **双后端与工程门禁** | SQLite（file-backed）+ MySQL 8.0.36 Alembic 迁移与合约测试通过；前端 `npm run lint` 与 `npm run build` 通过；`scripts/check_docs.py` 文档检查通过 |
+
+## 附录：实现状态与已知限制
+
+- Phase 0–4 已实现；默认关闭，`allowed_tiers` 默认仅 `tier1`。
+- Tier 3a 当前只开放两个白名单参数（`no_progress_repeat_limit`、`reflection_max_attempts`），由 `evolution/harness_params.py` 校验并在运行时创建时以设置副本方式应用；压缩比例与规划分类提示尚未纳入白名单。
+- Tier 3a 的验证依赖外部注入的 `BenchmarkRunner`（`evolution/benchmark.py`，双基线门槛：不低于 v0 且不低于当前激活版本）；仓库内未提供真实基准实现，未配置时提案进入 `failed`。Tier 3a 永不自动批准。
+- 激活的 Skill/参数在运行时创建时冻结快照，新版本在运行时重建后生效，而非逐 Run 生效。
+- 尚无真实 `ReplayRunner` 实现，无回放时验证级别最高为 L1（人工批准）；Trace 的 `artifact_bundle_digest` 仍为占位值 `unversioned`。
+- Proposer 的 LLM 调用未计入 `tenant_usage`；Tier 2 的反思为确定性的“失败后恢复”规则，尚无 LLM Reflect/Curate。
+- 前端 lint/build 因沙箱无法安装 npm 依赖而未在本环境验证。

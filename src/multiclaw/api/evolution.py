@@ -131,3 +131,19 @@ async def retire_experience(experience_id: str, body: VersionBody, request: Requ
             context, experience_id, expected_version=body.expected_version))
     except (EvolutionNotFound, EvolutionConflict) as error:
         raise _failure(error) from None
+
+
+class ParamsBody(BaseModel):
+    trace_id: str = Field(min_length=1, max_length=64)
+    params: dict[str, int]
+    rationale: str = Field(default="", max_length=1000)
+
+
+@router.post("/params/proposals")
+async def propose_params(body: ParamsBody, request: Request, context=Depends(tenant_context)):
+    """Submit a Tier 3a harness-parameter candidate; gated by the external benchmark, manual approval only."""
+    try:
+        return redact(await _service(request).propose_params(
+            context, trace_id=body.trace_id, params=body.params, rationale=body.rationale))
+    except (EvolutionNotFound, EvolutionConflict) as error:
+        raise _failure(error) from None

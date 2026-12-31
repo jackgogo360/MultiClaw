@@ -172,6 +172,7 @@ mock 邮件模式只跳过 provider 调用，不返回验证码，因此适合�
 | `/api/evolution/experiences` | GET | Tier 2 经验列表（未启用 `tier2` 时为空） |
 | `/api/evolution/experiences` | POST | 添加用户偏好（仅 `preference`；`verified_lesson` 只能由有完成态证据 Run 的系统反思写入） |
 | `/api/evolution/experiences/{id}/retire` | POST | 淘汰经验；请求体 `expected_version` |
+| `/api/evolution/params/proposals` | POST | 提交 Tier 3a 参数候选（`trace_id`、`params`、`rationale`）；仅白名单整数参数且范围校验；须通过外部基准的双基线门槛才进入 `verified`，且只能人工批准 |
 
 ## Secret：`/api/secrets`
 

@@ -1,9 +1,11 @@
 """Read-only facade used by the online runtime; inert when evolution is disabled."""
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from typing import Any
 
+from multiclaw.evolution import harness_params
 from multiclaw.evolution.skill_codec import bundle_digest, to_skill
 from multiclaw.skills.types import Skill
 from multiclaw.tenancy.context import TenantContext
@@ -35,3 +37,16 @@ class EvolutionReadFacade:
             ids.append(row["artifact_id"])
             pairs.append((row["target_key"], row["content_digest"]))
         return ArtifactBundle(bundle_digest(pairs), skills, ids)
+
+    async def harness_params(self, context: TenantContext) -> dict[str, int]:
+        """Active Tier 3a overrides; empty on any problem so a bad artifact never blocks a run."""
+        if not self._settings.enabled or "tier3a" not in self._settings.allowed_tiers:
+            return {}
+        try:
+            rows = await self._registry.list_artifacts(context, tier="tier3a", active_only=True)
+            for row in rows:
+                if row["target_key"] == harness_params.TARGET_KEY:
+                    return harness_params.validate_params(json.loads(row["content_payload"]))
+        except Exception:
+            return {}
+        return {}
