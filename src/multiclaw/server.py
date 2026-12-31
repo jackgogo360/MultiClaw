@@ -555,7 +555,16 @@ async def lifespan(app: FastAPI):
         if getattr(getattr(runtime_factory.settings, "evolution", None), "enabled", False):
             from multiclaw.evolution.service import EvolutionService
             from multiclaw.workflow.coordinator import WorkflowCoordinator
-            evolution = EvolutionService(runtime_factory.database, runtime_factory.settings.evolution)
+            from multiclaw.evolution.facade import EvolutionReadFacade
+            from multiclaw.evolution.llm import router_generate
+            from multiclaw.evolution.proposer import SkillProposer
+            evolution_settings = runtime_factory.settings.evolution
+            evolution = EvolutionService(
+                runtime_factory.database, evolution_settings,
+                proposer=SkillProposer(router_generate(runtime_factory, runtime_factory.settings))
+                if evolution_settings.mode != "observe_only" else None,
+                workspace_resolver=runtime_factory.workspace_resolver)
+            runtime_factory.evolution_facade = EvolutionReadFacade(evolution.registry, evolution_settings)
             runtime_pool.evolution = evolution
             app.state.evolution = evolution
             WorkflowCoordinator.terminal_observer = evolution.on_run_terminal
@@ -813,6 +822,8 @@ app.include_router(plans_router)
 app.include_router(runs_router)
 from multiclaw.api.collaboration import router as collaboration_router
 app.include_router(collaboration_router)
+from multiclaw.api.evolution import router as evolution_router
+app.include_router(evolution_router)
 
 
 def _runtime_error_response(retry_after_seconds: int) -> JSONResponse:

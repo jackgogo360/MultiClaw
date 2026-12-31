@@ -1,21 +1,36 @@
 """EvolutionService: lifecycle owner for tracing; inert unless explicitly enabled."""
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
+from pathlib import Path
 from typing import Any
 
 from multiclaw.evolution.collector import TraceCollector
+from multiclaw.evolution.errors import EvolutionConflict
 from multiclaw.evolution.models import TraceRecord
+from multiclaw.evolution.proposer import SkillProposer
+from multiclaw.evolution.registry import ArtifactRegistry
+from multiclaw.evolution.sandbox_runner import staging_snapshot
+from multiclaw.evolution.verifier import EvidenceGate, ReplayRunner
 from multiclaw.tenancy.context import TenantContext
 
 logger = logging.getLogger(__name__)
 
 
 class EvolutionService:
-    def __init__(self, database: Any, settings: Any) -> None:
+    def __init__(self, database: Any, settings: Any, *, proposer: SkillProposer | None = None,
+                 replay: ReplayRunner | None = None, workspace_resolver: Any = None) -> None:
         self._database = database
         self._settings = settings
         self._collector = TraceCollector(settings)
+        self.registry = ArtifactRegistry(database)
+        self._proposer = proposer
+        self._gate = EvidenceGate(settings, replay)
+        self._workspace_resolver = workspace_resolver
+        self._tasks: dict[str, set[asyncio.Task]] = {}
+        self._tenant_locks: dict[str, asyncio.Lock] = {}
         self._revoked: set[str] = set()
         self._closed = False
 
@@ -29,13 +44,140 @@ class EvolutionService:
             return None
         try:
             async with self._database.write_transaction() as conn:
-                return await self._collector.collect(conn, context, outcome_status=outcome_status)
+                trace = await self._collector.collect(conn, context, outcome_status=outcome_status)
         except Exception as error:  # observation must never affect the run
             logger.warning("evolution trace failed error_type=%s", type(error).__name__)
             return None
+        if trace is not None and self._proposals_allowed() and trace.proposal_eligible:
+            self._spawn(context, trace.trace_id)
+        return trace
+
+    def _proposals_allowed(self) -> bool:
+        return (self._proposer is not None and self._settings.mode != "observe_only"
+                and "tier1" in self._settings.allowed_tiers)
+
+    def _spawn(self, context: TenantContext, trace_id: str) -> None:
+        task = asyncio.create_task(self._safe_propose(context, trace_id))
+        bucket = self._tasks.setdefault(context.tenant_id, set())
+        bucket.add(task)
+        task.add_done_callback(bucket.discard)
+
+    async def _safe_propose(self, context: TenantContext, trace_id: str) -> None:
+        try:
+            await self.propose_for_trace(context, trace_id)
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:
+            logger.warning("evolution proposal failed error_type=%s", type(error).__name__)
+
+    async def wait_idle(self) -> None:
+        pending = [t for bucket in self._tasks.values() for t in bucket]
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+
+    async def propose_for_trace(self, context: TenantContext, trace_id: str) -> dict[str, Any] | None:
+        """Diagnose -> propose -> verify. Never activates unless mode and evidence both allow it."""
+        if not self.enabled or not self._proposals_allowed() or context.tenant_id in self._revoked:
+            return None
+        lock = self._tenant_locks.setdefault(context.tenant_id, asyncio.Lock())
+        async with lock:  # one background evolution job per tenant at a time
+            registry = self.registry
+            if await registry.search_tokens_today(context) >= self._settings.daily_token_budget:
+                return None
+            trace = await registry.get_trace(context, trace_id)
+            if trace is None:
+                return None
+            summary = json.loads(trace["redacted_summary_json"])
+            active = await registry.list_artifacts(context, tier="tier1", active_only=True)
+            regrets = [p["target_key"] for p in await registry.list_proposals(context, "rejected", 10)]
+            candidate = await self._proposer.propose(
+                context, summary, existing=[a["target_key"] for a in active], regrets=regrets)
+            if candidate is None or context.tenant_id in self._revoked:
+                return None
+            if await registry.is_regretted(context, candidate.digest):
+                return None
+            base = next((a for a in active if a["target_key"] == candidate.name), None)
+            proposal = await registry.create_proposal(
+                context, trace_id=trace_id, tier="tier1", target_key=candidate.name,
+                signature=trace["failure_signature"], candidate_digest=candidate.digest,
+                payload={"action": "update" if base else "create", "name": candidate.name,
+                         "content": candidate.content},
+                rationale=json.dumps(summary)[:1000], base_artifact_id=base["artifact_id"] if base else None,
+                base_digest=base["content_digest"] if base else None, search_tokens=candidate.tokens)
+            return await self._verify(context, proposal, candidate.content, base["content_payload"] if base else None)
+
+    async def _verify(self, context: TenantContext, proposal: dict[str, Any], content: str,
+                      base_content: str | None) -> dict[str, Any]:
+        registry, pid = self.registry, proposal["proposal_id"]
+        proposal = await registry.transition(context, pid, expected_version=proposal["version"],
+                                             allowed_from={"draft"}, to="verifying")
+        anchors = await registry.eval_anchors(context, self._settings.max_regression_anchors)
+        report = None
+        try:
+            staging = self._staging(context, pid, proposal["target_key"], content)
+            if staging is not None:
+                async with staging:
+                    report = await self._gate.verify(
+                        content=content, expected_name=proposal["target_key"], base_content=base_content,
+                        anchors=anchors, search_tokens=proposal["search_tokens"])
+            else:
+                report = await self._gate.verify(
+                    content=content, expected_name=proposal["target_key"], base_content=base_content,
+                    anchors=anchors, search_tokens=proposal["search_tokens"])
+        except Exception as error:
+            logger.warning("evolution verification failed error_type=%s", type(error).__name__)
+        if report is None:
+            return await registry.transition(context, pid, expected_version=proposal["version"],
+                                             allowed_from={"verifying"}, to="failed")
+        data = report.to_dict()
+        await registry.add_verification(context, pid, data)
+        if not report.passed:
+            return await registry.transition(context, pid, expected_version=proposal["version"],
+                                             allowed_from={"verifying"}, to="rejected")
+        proposal = await registry.transition(context, pid, expected_version=proposal["version"],
+                                             allowed_from={"verifying"}, to="verified")
+        if self._settings.mode == "auto_tier1" and report.auto_promotable and report.verifier_level == "L2":
+            await self.approve(context, pid, expected_version=proposal["version"],
+                               expected_digest=proposal["candidate_digest"], automatic=True)
+            proposal = await registry.get_proposal(context, pid)
+        return proposal
+
+    def _staging(self, context: TenantContext, proposal_id: str, name: str, content: str):
+        """Staging snapshot for replay runners; skipped when no workspace is resolvable."""
+        resolver = self._workspace_resolver
+        if resolver is None or self._gate._replay is None:
+            return None
+        workspace = Path(resolver.resolve(context))
+        return staging_snapshot(workspace, workspace.parent, proposal_id, name, content)
+
+    async def approve(self, context: TenantContext, proposal_id: str, *, expected_version: int,
+                      expected_digest: str, automatic: bool = False) -> dict[str, Any]:
+        proposal = await self.registry.get_proposal(context, proposal_id)
+        if proposal["candidate_digest"] != expected_digest:
+            raise EvolutionConflict("candidate digest mismatch")
+        if context.tenant_id in self._revoked:
+            raise EvolutionConflict("tenant revoked")
+        if proposal["target_tier"] != "tier1" or "tier1" not in self._settings.allowed_tiers:
+            raise EvolutionConflict("tier not enabled")
+        return await self.registry.activate(
+            context, proposal_id, expected_version=expected_version,
+            max_active_per_tier=self._settings.max_auto_skills_per_workspace, allowed_from={"verified"})
+
+    async def reject(self, context: TenantContext, proposal_id: str, *, expected_version: int) -> dict[str, Any]:
+        return await self.registry.transition(context, proposal_id, expected_version=expected_version,
+                                              allowed_from={"verified", "draft", "verifying"}, to="rejected")
+
+    async def rollback(self, context: TenantContext, artifact_id: str, *, expected_version: int) -> dict[str, Any]:
+        return await self.registry.rollback(context, artifact_id, expected_version=expected_version)
 
     async def revoke(self, tenant_id: str) -> None:
         self._revoked.add(tenant_id)
+        for task in list(self._tasks.get(tenant_id, ())):
+            task.cancel()
+        await asyncio.gather(*self._tasks.pop(tenant_id, ()), return_exceptions=True)
 
     async def close(self) -> None:
         self._closed = True
+        for tenant_id in list(self._tasks):
+            await self.revoke(tenant_id)
+            self._revoked.discard(tenant_id)

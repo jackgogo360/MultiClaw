@@ -39,6 +39,16 @@ class SkillManager:
                     len(self._skills))
         return self._skills
 
+    def register_evolved(self, skills: list[Skill]) -> list[str]:
+        """Add evolved skills without overriding any authored skill of the same name."""
+        added = []
+        for skill in skills:
+            if skill.name in self._skills:
+                continue
+            self._skills[skill.name] = skill
+            added.append(skill.name)
+        return added
+
     @property
     def skills(self) -> dict[str, Skill]:
         return self._skills

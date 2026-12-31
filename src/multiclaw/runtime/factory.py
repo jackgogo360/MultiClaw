@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import inspect
+import logging
 import re
 import uuid
 from collections.abc import Callable
@@ -58,6 +59,8 @@ _MYSQL_MISSING_TABLE_RE = re.compile(
     re.IGNORECASE,
 )
 
+
+logger = logging.getLogger(__name__)
 
 class _DatabaseBackedMemory(MemoryProtocol):
     def __init__(self, database: Database) -> None:
@@ -160,6 +163,7 @@ class RuntimeFactory:
             )
             if self.settings.skill.enabled:
                 skill_manager.discover()
+                await self._attach_evolved_skills(skill_manager, context)
 
             registry = self._build_registry(workspace_root, event_bus, sandbox_controller)
             mcp_manager = self._build_mcp_manager(
@@ -336,6 +340,19 @@ class RuntimeFactory:
             event_bus=event_bus,
             skill_manager=skill_manager,
         )
+
+    async def _attach_evolved_skills(self, skill_manager: SkillManager, context: TenantContext) -> None:
+        """Freeze the active evolved Skill snapshot into this runtime; failures never block creation."""
+        facade = getattr(self, "evolution_facade", None)
+        if facade is None:
+            return
+        try:
+            bundle = await facade.snapshot(context)
+            skill_manager.register_evolved(bundle.skills)
+            skill_manager.evolution_bundle_digest = bundle.digest
+            skill_manager.evolution_artifact_ids = {s.name: i for s, i in zip(bundle.skills, bundle.artifact_ids)}
+        except Exception as error:
+            logger.warning("evolution snapshot failed error_type=%s", type(error).__name__)
 
     def _build_router(self, context: TenantContext) -> ModelRouter:
         async def credential_resolver(provider_name: str) -> ResolvedCredentials:

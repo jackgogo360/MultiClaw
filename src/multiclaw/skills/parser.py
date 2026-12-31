@@ -28,6 +28,21 @@ def parse_skill_file(path: str | Path) -> Skill:
     )
 
 
+def parse_skill_text(content: str, dir_name: str, *, evolved: bool = False) -> Skill:
+    """Parse SKILL.md text (no filesystem origin) into an INSTRUCTIONS-level skill."""
+    metadata, body = _split_frontmatter(content)
+    meta = _parse_metadata(metadata, dir_name)
+    if evolved:
+        # Drop the implicit name-as-keyword trigger injected for trigger-less skills.
+        explicit = metadata.get("triggers")
+        if not explicit:
+            meta.triggers = []
+    return Skill(
+        name=meta.name, metadata=meta, source_path="", body=body.strip(),
+        level=DisclosureLevel.INSTRUCTIONS, evolved=evolved,
+    )
+
+
 def load_skill_body(skill: Skill) -> Skill:
     """Promote a skill to INSTRUCTIONS level by reading its body."""
     if skill.level.value >= DisclosureLevel.INSTRUCTIONS.value:
@@ -49,6 +64,10 @@ def load_skill_resources(skill: Skill) -> Skill:
 
     if skill.level == DisclosureLevel.METADATA:
         load_skill_body(skill)
+
+    if not skill.source_path:
+        skill.level = DisclosureLevel.RESOURCES
+        return skill
 
     skill_dir = Path(skill.source_path).parent
     resources: dict[str, str] = {}

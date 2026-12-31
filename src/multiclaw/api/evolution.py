@@ -1,0 +1,99 @@
+"""Authenticated evolution review API: proposals, artifacts, approval and rollback."""
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from multiclaw.api.dependencies import tenant_context
+from multiclaw.evolution.errors import EvolutionConflict, EvolutionNotFound
+from multiclaw.security.redaction import redact
+
+router = APIRouter(prefix="/api/evolution")
+
+
+class ApproveBody(BaseModel):
+    expected_version: int = Field(ge=1)
+    expected_digest: str = Field(min_length=71, max_length=71)
+
+
+class VersionBody(BaseModel):
+    expected_version: int = Field(ge=1)
+
+
+def _service(request: Request):
+    service = getattr(request.app.state, "evolution", None)
+    if service is None or not service.enabled:
+        raise HTTPException(503, "Evolution is disabled")
+    return service
+
+
+def _failure(error: Exception) -> HTTPException:
+    # Cross-tenant and missing resources are indistinguishable (404).
+    if isinstance(error, EvolutionNotFound):
+        return HTTPException(404, "evolution resource not found")
+    return HTTPException(409, str(error))
+
+
+@router.get("/overview")
+async def overview(request: Request, context=Depends(tenant_context)):
+    settings = request.app.state.settings.evolution
+    base = {"enabled": settings.enabled, "mode": settings.mode, "allowed_tiers": settings.allowed_tiers}
+    service = getattr(request.app.state, "evolution", None)
+    if service is None or not service.enabled:
+        return base | {"enabled": False, "pending": 0, "active_artifacts": 0}
+    registry = service.registry
+    proposals = await registry.list_proposals(context, "verified", 200)
+    active = await registry.list_artifacts(context, active_only=True)
+    return base | {"pending": len(proposals), "active_artifacts": len(active),
+                   "search_tokens_today": await registry.search_tokens_today(context),
+                   "daily_token_budget": settings.daily_token_budget}
+
+
+@router.get("/proposals")
+async def list_proposals(request: Request, status: str | None = None, context=Depends(tenant_context)):
+    return {"proposals": redact(await _service(request).registry.list_proposals(context, status))}
+
+
+@router.get("/proposals/{proposal_id}")
+async def get_proposal(proposal_id: str, request: Request, context=Depends(tenant_context)):
+    registry = _service(request).registry
+    try:
+        proposal = await registry.get_proposal(context, proposal_id)
+    except EvolutionNotFound as error:
+        raise _failure(error) from None
+    return redact(proposal | {"verifications": await registry.verifications(context, proposal_id)})
+
+
+@router.post("/proposals/{proposal_id}/approve")
+async def approve(proposal_id: str, body: ApproveBody, request: Request, context=Depends(tenant_context)):
+    try:
+        artifact = await _service(request).approve(
+            context, proposal_id, expected_version=body.expected_version, expected_digest=body.expected_digest)
+    except (EvolutionNotFound, EvolutionConflict) as error:
+        raise _failure(error) from None
+    return redact(artifact)
+
+
+@router.post("/proposals/{proposal_id}/reject")
+async def reject(proposal_id: str, body: VersionBody, request: Request, context=Depends(tenant_context)):
+    try:
+        return redact(await _service(request).reject(context, proposal_id, expected_version=body.expected_version))
+    except (EvolutionNotFound, EvolutionConflict) as error:
+        raise _failure(error) from None
+
+
+@router.get("/artifacts")
+async def list_artifacts(request: Request, tier: str | None = None, context=Depends(tenant_context)):
+    return {"artifacts": redact(await _service(request).registry.list_artifacts(context, tier=tier))}
+
+
+@router.post("/artifacts/{artifact_id}/rollback")
+async def rollback(artifact_id: str, body: VersionBody, request: Request, context=Depends(tenant_context)):
+    try:
+        return redact(await _service(request).rollback(context, artifact_id, expected_version=body.expected_version))
+    except (EvolutionNotFound, EvolutionConflict) as error:
+        raise _failure(error) from None
+
+
+@router.get("/experiences")
+async def list_experiences(request: Request, context=Depends(tenant_context)):
+    _service(request)
+    return {"experiences": []}

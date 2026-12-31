@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { DeletionSettings } from "./DeletionSettings";
+import { EvolutionSettings } from "./EvolutionSettings";
 import { SecretSettings } from "./SecretSettings";
 
-type SettingsTab = "secrets" | "deletion";
+type SettingsTab = "secrets" | "evolution" | "deletion";
 
 export function SettingsPanel({
   open,
@@ -48,6 +49,16 @@ export function SettingsPanel({
           </button>
           <button
             className={`rounded-full px-3 py-1.5 text-sm ${
+              tab === "evolution"
+                ? "bg-accent text-background"
+                : "border border-border text-muted-foreground hover:border-accent hover:text-accent"
+            }`}
+            onClick={() => setTab("evolution")}
+          >
+            Evolution
+          </button>
+          <button
+            className={`rounded-full px-3 py-1.5 text-sm ${
               tab === "deletion"
                 ? "bg-accent text-background"
                 : "border border-border text-muted-foreground hover:border-accent hover:text-accent"
@@ -59,7 +70,7 @@ export function SettingsPanel({
         </div>
 
         <div className="settings-panel__body overflow-y-auto px-5 py-4">
-          {tab === "secrets" ? <SecretSettings /> : <DeletionSettings />}
+          {tab === "secrets" ? <SecretSettings /> : tab === "evolution" ? <EvolutionSettings /> : <DeletionSettings />}
         </div>
       </div>
     </div>
