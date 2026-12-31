@@ -21,11 +21,13 @@ class SkillManager:
     def __init__(self, project_root: str | Path | None = None,
                  user_dirs: list[str | Path] | None = None,
                  extra_dirs: list[str | Path] | None = None,
-                 max_active: int = 5):
+                 max_active: int = 5,
+                 workspace_only: bool = False):
         self._discovery = SkillDiscovery(
             project_root=project_root,
             user_dirs=user_dirs,
             extra_dirs=extra_dirs,
+            workspace_only=workspace_only,
         )
         self._activator = SkillActivator(max_active=max_active)
         self._skills: dict[str, Skill] = {}

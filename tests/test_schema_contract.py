@@ -13,6 +13,11 @@ from multiclaw.config.settings import DatabaseSettings
 from multiclaw.storage import Database
 from multiclaw.storage.schema import metadata
 
+EVOLUTION_TABLES = {
+    "evolution_traces", "evolution_proposals", "evolution_verifications",
+    "evolution_artifacts", "evolution_experiences", "evolution_eval_anchors",
+}
+
 PLAN_TABLES = {
     "agent_plans",
     "agent_plan_versions",
@@ -35,7 +40,7 @@ EXPECTED_TABLES = {
     "users",
     "verification_codes",
     "workspaces",
-} | PLAN_TABLES | {"agent_jobs", "agent_teams", "agent_team_members", "agent_team_tasks", "agent_team_messages"}
+} | PLAN_TABLES | {"agent_jobs", "agent_teams", "agent_team_members", "agent_team_tasks", "agent_team_messages"} | EVOLUTION_TABLES
 
 EXPECTED_PRIMARY_UUID_COLUMNS = {
     ("users", "id"),

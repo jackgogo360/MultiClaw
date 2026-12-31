@@ -23,6 +23,19 @@ from multiclaw.storage.uow import TenantUnitOfWork
 from multiclaw.tenancy import TenantContext
 
 
+_PURPOSE: ContextVar[str] = ContextVar("multiclaw_inference_purpose", default="run")
+
+
+@contextmanager
+def inference_purpose(purpose: str):
+    """Tag model calls made inside the scope (e.g. ``evolution``) for accounting."""
+    token = _PURPOSE.set(purpose)
+    try:
+        yield
+    finally:
+        _PURPOSE.reset(token)
+
+
 class RunBudgetExceeded(RuntimeError):
     """Execution must stop before another model or tool dispatch."""
 
@@ -46,6 +59,7 @@ class InferenceBudget:
     steering: list[str] = field(default_factory=list)
     project_paths: list[str] = field(default_factory=list)
     reserved_tokens: int = 0
+    purpose_tokens: dict[str, int] = field(default_factory=dict)
     usage_lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
 
     def check(self) -> None:
@@ -64,6 +78,7 @@ class InferenceBudget:
             "estimated": self.estimated,
             "estimated_cost": self.estimated_cost if self.priced_calls else None,
             "cost_complete": self.priced_calls == self.model_calls,
+            "purpose_tokens": dict(self.purpose_tokens),
             "limits": {
                 "max_run_tokens": self.settings.runtime.max_run_tokens,
                 "max_run_seconds": self.settings.runtime.max_run_seconds,
@@ -90,6 +105,9 @@ class InferenceBudget:
                 continue
             for name in ("input_tokens", "output_tokens", "total_tokens", "model_calls", "priced_calls"):
                 setattr(self, name, int(entry.metadata.get(name, 0)))
+            self.purpose_tokens = {
+                str(k): int(v) for k, v in dict(entry.metadata.get("purpose_tokens") or {}).items()
+            }
             self.estimated = bool(entry.metadata.get("estimated", False))
             self.estimated_cost = float(entry.metadata.get("estimated_cost") or 0)
             task_context = entry.metadata.get("task_context", {})
@@ -113,7 +131,10 @@ class InferenceBudget:
         output_tokens = max(0, int(usage.get("output_tokens", estimate_tokens(output))))
         self.input_tokens += input_tokens
         self.output_tokens += output_tokens
-        self.total_tokens += max(input_tokens + output_tokens, int(usage.get("total_tokens", 0)))
+        call_total = max(input_tokens + output_tokens, int(usage.get("total_tokens", 0)))
+        self.total_tokens += call_total
+        purpose = _PURPOSE.get()
+        self.purpose_tokens[purpose] = self.purpose_tokens.get(purpose, 0) + call_total
         self.model_calls += 1
         self.estimated |= not reported
         prices = self.settings.llm.token_prices.get(model)

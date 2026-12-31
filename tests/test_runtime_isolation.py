@@ -633,7 +633,7 @@ async def test_runtime_factory_closes_built_runtime_when_counter_load_fails(
     captured: dict[str, object] = {}
 
     class SkillManagerFactory(TrackingSkillManager):
-        def __init__(self, project_root: Path, max_active: int) -> None:
+        def __init__(self, project_root: Path, max_active: int, **_kwargs) -> None:
             del project_root, max_active
             super().__init__()
             captured["skill_manager"] = self
@@ -740,7 +740,7 @@ async def test_runtime_factory_preserves_counter_load_failure_and_notes_runtime_
     captured: dict[str, object] = {}
 
     class SkillManagerFactory(TrackingSkillManager):
-        def __init__(self, project_root: Path, max_active: int) -> None:
+        def __init__(self, project_root: Path, max_active: int, **_kwargs) -> None:
             del project_root, max_active
             super().__init__()
             captured["skill_manager"] = self
@@ -1149,7 +1149,7 @@ async def test_runtime_factory_raises_and_cleans_up_when_workflow_table_drift_is
     captured: dict[str, object] = {}
 
     class SkillManagerFactory(TrackingSkillManager):
-        def __init__(self, project_root: Path, max_active: int) -> None:
+        def __init__(self, project_root: Path, max_active: int, **_kwargs) -> None:
             del project_root, max_active
             super().__init__()
             captured["skill_manager"] = self

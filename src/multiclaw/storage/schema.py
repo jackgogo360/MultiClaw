@@ -1084,3 +1084,6 @@ __all__ = [
 from multiclaw.collaboration.schema import define_tables as _define_collaboration_tables
 
 globals().update(_define_collaboration_tables(metadata, UUID_CHAR, PAYLOAD_TEXT))
+from multiclaw.evolution.schema import define_tables as _define_evolution_tables
+
+globals().update(_define_evolution_tables(metadata, UUID_CHAR, PAYLOAD_TEXT))

@@ -648,6 +648,14 @@ class DeletionJobRepository(_ScopedDeletionRepository):
         retained_email = str(current_user["email"])
         now_ms = self._dialect.db_now_ms()
 
+        from multiclaw.storage.schema import (
+            evolution_artifacts, evolution_eval_anchors, evolution_experiences,
+            evolution_proposals, evolution_traces, evolution_verifications,
+        )
+        for table in (evolution_verifications, evolution_artifacts, evolution_proposals,
+                      evolution_experiences, evolution_eval_anchors, evolution_traces):
+            await self._conn.execute(delete(table).where(table.c.tenant_id == scoped_tenant_id))
+
         from multiclaw.storage.schema import agent_jobs, agent_teams, agent_team_members, agent_team_tasks, agent_team_messages
         for table in (agent_team_messages, agent_jobs, agent_team_tasks, agent_team_members, agent_teams):
             await self._conn.execute(delete(table).where(table.c.tenant_id == scoped_tenant_id))

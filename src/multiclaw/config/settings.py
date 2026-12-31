@@ -254,6 +254,20 @@ class CollaborationSettings(BaseModel):
     max_team_tokens: int = Field(default=250000, ge=20000, le=1000000)
 
 
+class EvolutionSettings(BaseModel):
+    enabled: bool = False
+    mode: Literal["observe_only", "propose_only", "auto_tier1"] = "observe_only"
+    allowed_tiers: list[Literal["tier1", "tier2", "tier3a"]] = Field(default_factory=lambda: ["tier1"])
+    proposer_model: str = ""
+    daily_token_budget: int = Field(default=100000, ge=0)
+    max_proposals_per_day: int = Field(default=10, ge=1, le=100)
+    cooldown_minutes: int = Field(default=1440, ge=5)
+    replay_repeats: int = Field(default=3, ge=1, le=5)
+    max_regression_anchors: int = Field(default=20, ge=1, le=100)
+    max_auto_skills_per_workspace: int = Field(default=20, ge=1, le=100)
+    max_break_even_tasks: int = Field(default=500, ge=1)
+
+
 class SkillSettings(BaseModel):
     enabled: bool = True
     max_active: int = 5
@@ -310,6 +324,7 @@ class Settings(BaseSettings):
     tools: ToolSettings = Field(default_factory=ToolSettings)
     agent: AgentSettings = Field(default_factory=AgentSettings)
     collaboration: CollaborationSettings = Field(default_factory=CollaborationSettings)
+    evolution: EvolutionSettings = Field(default_factory=EvolutionSettings)
     skill: SkillSettings = Field(default_factory=SkillSettings)
     auth: AuthSettings = Field(default_factory=AuthSettings)
     email: EmailSettings = Field(default_factory=EmailSettings)
@@ -410,6 +425,8 @@ class Settings(BaseSettings):
             result["agent"] = data["agent"]
         if "collaboration" in data:
             result["collaboration"] = data["collaboration"]
+        if "evolution" in data:
+            result["evolution"] = data["evolution"]
         if "skills" in data:
             result["skill"] = data["skills"]
         if "auth" in data:

@@ -373,3 +373,39 @@ def test_manager_close_clears_active_and_discovered_state_idempotently():
 
         assert manager.skills == {}
         assert manager.active_skills == []
+
+
+class TestSkillSourcePolicy:
+    def _write(self, root, name="s1"):
+        d = root / name
+        d.mkdir(parents=True)
+        (d / "SKILL.md").write_text(f"---\nname: {name}\ndescription: d\n---\nbody\n")
+
+    def test_empty_user_dirs_is_really_empty(self, tmp_path):
+        found = SkillDiscovery(project_root=tmp_path, user_dirs=[]).discover()
+        assert all(s.source_path.startswith(str(tmp_path)) for s in found.values())
+
+    def test_workspace_only_ignores_ancestor_dirs(self, tmp_path):
+        self._write(tmp_path / ".multiclaw" / "skills", "ancestor")
+        ws = tmp_path / "ws"
+        self._write(ws / ".multiclaw" / "skills", "local")
+        names = set(SkillDiscovery(project_root=ws, workspace_only=True).discover())
+        assert names == {"local"}
+
+    def test_symlinked_skill_rejected(self, tmp_path):
+        outside = tmp_path / "outside"
+        self._write(outside, "evil")
+        ws = tmp_path / "ws"
+        skills = ws / ".multiclaw" / "skills"
+        skills.mkdir(parents=True)
+        (skills / "evil").symlink_to(outside / "evil", target_is_directory=True)
+        assert SkillDiscovery(project_root=ws, workspace_only=True).discover() == {}
+
+    def test_max_tokens_truncates_body(self, tmp_path):
+        from multiclaw.skills.activation import SkillActivator
+        d = tmp_path / "big"
+        d.mkdir()
+        (d / "SKILL.md").write_text("---\nname: big\ndescription: d\nmax_tokens: 10\n---\n" + "x" * 500)
+        skill = parse_skill_file(d / "SKILL.md")
+        SkillActivator().activate(skill)
+        assert len(skill.body) <= 40

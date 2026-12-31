@@ -98,6 +98,19 @@ max_job_seconds = 300
 max_job_rounds = 10
 max_team_tokens = 250000
 
+[evolution]
+enabled = false
+mode = "observe_only"
+allowed_tiers = ["tier1"]
+proposer_model = ""
+daily_token_budget = 100000
+max_proposals_per_day = 10
+cooldown_minutes = 1440
+replay_repeats = 3
+max_regression_anchors = 20
+max_auto_skills_per_workspace = 20
+max_break_even_tasks = 500
+
 [governance]
 audit_enabled = true
 

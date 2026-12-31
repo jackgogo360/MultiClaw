@@ -63,6 +63,7 @@ class RuntimePool:
         self._closed = False
         self.background_runs = None
         self.collaboration = None
+        self.evolution = None
 
     def _retry_after_seconds(self) -> int:
         return max(1, math.ceil(self.idle_ttl_ms / 1000))
@@ -106,6 +107,8 @@ class RuntimePool:
             await self.collaboration.revoke(tenant_id)
         if self.background_runs is not None:
             await self.background_runs.revoke(tenant_id)
+        if self.evolution is not None:
+            await self.evolution.revoke(tenant_id)
         async with self._tenant_lock(tenant_id):
             runtime = self._runtimes.get(tenant_id)
             if runtime is None:

@@ -154,7 +154,9 @@ class RuntimeFactory:
 
             skill_manager = SkillManager(
                 project_root=workspace_root,
+                extra_dirs=self.settings.skill.extra_dirs,
                 max_active=self.settings.skill.max_active,
+                workspace_only=True,
             )
             if self.settings.skill.enabled:
                 skill_manager.discover()

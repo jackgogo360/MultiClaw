@@ -3,7 +3,8 @@ from __future__ import annotations
 import copy
 import hashlib
 from contextlib import asynccontextmanager
-from typing import cast
+from collections.abc import Awaitable, Callable
+from typing import ClassVar, cast
 from uuid import uuid4
 
 from sqlalchemy import event as sqlalchemy_event
@@ -105,6 +106,9 @@ class PostCommitEventQueue:
 
 
 class WorkflowCoordinator:
+    # Optional post-commit hook for terminal runs (set by the server when evolution is enabled).
+    terminal_observer: ClassVar[Callable[[TenantContext, str], Awaitable[None]] | None] = None
+
     def __init__(
         self,
         database: Database,
@@ -547,7 +551,17 @@ class WorkflowCoordinator:
                 },
                 checkpoint_seq=next_seq,
             )
-            return transitioned
+        await self._notify_terminal(lease.context, target)
+        return transitioned
+
+    async def _notify_terminal(self, context: TenantContext, target: RunStatus) -> None:
+        observer = WorkflowCoordinator.terminal_observer
+        if observer is None:
+            return
+        try:
+            await observer(context, target.value)
+        except Exception:  # observers are best-effort and must not affect the run
+            pass
 
     async def decide_approval(
         self,
