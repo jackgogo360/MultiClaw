@@ -62,4 +62,53 @@ describe("createClient", () => {
     expect(error).toBeInstanceOf(ApiError);
     expect(error).toMatchObject({ status: 409, code: "ACTIVE_RUNS", message: "busy", retryAfter: 3 });
   });
+
+  it("manages push devices without setting cookies", async () => {
+    const device = {
+      device_id: "d1",
+      platform: "ios",
+      provider: "expo",
+      events: ["awaiting_user"],
+      enabled: true,
+      created_at: 1,
+      updated_at: 1,
+    };
+    const fetchMock = vi.fn(async () => jsonResponse(device));
+    const client = createClient({ baseUrl: "https://h/api", getToken: () => "tok", fetch: fetchMock as never });
+    await client.devices.register("ExponentPushToken[abcdefgh]", ["awaiting_user"]);
+    await client.devices.update("d1", { enabled: false });
+    await client.devices.remove("d1");
+
+    const [regUrl, regInit] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(regUrl).toBe("https://h/api/mobile/devices/register");
+    expect(regInit.method).toBe("POST");
+    expect(JSON.parse(regInit.body as string)).toEqual({
+      provider: "expo",
+      token: "ExponentPushToken[abcdefgh]",
+      events: ["awaiting_user"],
+    });
+    const [patchUrl, patchInit] = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
+    expect(patchUrl).toBe("https://h/api/mobile/devices/d1");
+    expect(patchInit.method).toBe("PATCH");
+    const [delUrl, delInit] = fetchMock.mock.calls[2] as unknown as [string, RequestInit];
+    expect(delUrl).toBe("https://h/api/mobile/devices/d1");
+    expect(delInit.method).toBe("DELETE");
+  });
+
+  it("sends FormData as-is without overriding Content-Type on knowledge upload", async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({ id: "doc1", document_id: "doc1", title: "notes" }, 201));
+    const client = createClient({ baseUrl: "https://h/api", getToken: () => "tok", fetch: fetchMock as never });
+    const form = new FormData();
+    form.append("file", new Blob(["hello"], { type: "text/plain" }), "notes.txt");
+    await client.knowledge.upload("col 1", form);
+
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://h/api/knowledge/collections/col%201/upload");
+    expect(init.method).toBe("POST");
+    expect(init.body).toBe(form);
+    const headers = init.headers as Record<string, string>;
+    expect(headers["Content-Type"]).toBeUndefined();
+    expect(headers.Authorization).toBe("Bearer tok");
+  });
 });
+

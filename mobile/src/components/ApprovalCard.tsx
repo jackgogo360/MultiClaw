@@ -12,9 +12,11 @@ const SCOPES: { scope: RememberScope; label: string }[] = [
 
 export function ApprovalCard({
   approval,
+  highlighted = false,
   onDecide,
 }: {
   approval: PendingApprovalRecord;
+  highlighted?: boolean;
   onDecide: (approved: boolean, scope: RememberScope) => Promise<void>;
 }) {
   const [pending, setPending] = useState<string | null>(null);
@@ -27,8 +29,8 @@ export function ApprovalCard({
     }
   };
   return (
-    <Card tone="accent">
-      <Text style={textStyles.label}>需要审批</Text>
+    <Card tone="accent" style={highlighted ? { borderWidth: 2 } : undefined}>
+      <Text style={textStyles.label}>{highlighted ? "来自通知 · 需要审批" : "需要审批"}</Text>
       <Text style={[textStyles.body, { fontWeight: "700" }]}>{approval.tool_name}</Text>
       <ScrollView style={styles.input} nestedScrollEnabled>
         <Text selectable style={styles.inputText}>

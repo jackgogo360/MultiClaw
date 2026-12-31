@@ -157,3 +157,38 @@ export interface PlanDecisionBody {
   action: "approve" | "reject" | "revise";
   feedback: string | null;
 }
+
+export type PushEvent = "awaiting_user" | "completed" | "failed";
+
+export interface PushDevice {
+  device_id: string;
+  platform: MobilePlatform;
+  provider: "expo";
+  events: PushEvent[];
+  enabled: boolean;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface KnowledgeCollection {
+  id: string;
+  collection_id: string;
+  name: string;
+  description: string;
+  source_type: string;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface KnowledgeDocument {
+  id: string;
+  document_id: string;
+  collection_id: string;
+  title: string;
+  source_path: string | null;
+  content_hash: string;
+  chunk_count: number;
+  created_at: number;
+  updated_at: number;
+  source_format?: string;
+}

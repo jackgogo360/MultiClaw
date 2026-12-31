@@ -15,7 +15,11 @@ const config: ExpoConfig = {
   ios: {
     bundleIdentifier: isDev ? "com.multiclaw.app.dev" : "com.multiclaw.app",
     supportsTablet: false,
-    infoPlist: isDev ? { NSAppTransportSecurity: { NSAllowsLocalNetworking: true } } : {},
+    infoPlist: {
+      ITSAppUsesNonExemptEncryption: false,
+      NSFaceIDUsageDescription: "允许 MultiClaw 使用面容 ID 解锁应用并保护本地会话",
+      ...(isDev ? { NSAppTransportSecurity: { NSAllowsLocalNetworking: true } } : {}),
+    },
   },
   android: {
     package: isDev ? "com.multiclaw.app.dev" : "com.multiclaw.app",
@@ -31,6 +35,9 @@ const config: ExpoConfig = {
   plugins: [
     "expo-router",
     "expo-secure-store",
+    ["expo-notifications", { color: "#d4a853" }],
+    ["expo-local-authentication", { faceIDPermission: "允许 MultiClaw 使用面容 ID 解锁应用并保护本地会话" }],
+    "expo-document-picker",
     ["expo-build-properties", { android: { usesCleartextTraffic: isDev } }],
   ],
   experiments: { typedRoutes: true },

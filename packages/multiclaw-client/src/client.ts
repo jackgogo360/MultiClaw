@@ -7,7 +7,11 @@ import type {
   MobileTokenResponse,
   AccountDeletionRequest,
   AccountDeletionStatus,
+  KnowledgeCollection,
+  KnowledgeDocument,
   PendingApprovalRecord,
+  PushDevice,
+  PushEvent,
   PlanDecisionBody,
   PlanView,
   RememberScope,
@@ -43,7 +47,8 @@ export function createClient(options: ClientOptions) {
 
   async function send(path: string, opts: RequestOptions = {}): Promise<Response> {
     const headers: Record<string, string> = {};
-    if (opts.body !== undefined) headers["Content-Type"] = "application/json";
+    const isForm = typeof FormData !== "undefined" && opts.body instanceof FormData;
+    if (opts.body !== undefined && !isForm) headers["Content-Type"] = "application/json";
     if (opts.auth !== false) {
       const token = await options.getToken?.();
       if (token) headers.Authorization = `Bearer ${token}`;
@@ -51,7 +56,7 @@ export function createClient(options: ClientOptions) {
     const response = await doFetch(`${baseUrl}${path}`, {
       method: opts.method ?? "GET",
       headers,
-      body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+      body: opts.body === undefined ? undefined : isForm ? (opts.body as FormData) : JSON.stringify(opts.body),
       signal: opts.signal,
     });
     if (response.status === 401) {
@@ -141,6 +146,26 @@ export function createClient(options: ClientOptions) {
       readFile: (path: string) =>
         json<WorkspaceFileContent>(`/workspace/file?${new URLSearchParams({ path }).toString()}`),
       diff: () => json<WorkspaceDiffResponse>("/workspace/diff"),
+    },
+    devices: {
+      register: (token: string, events?: PushEvent[]) =>
+        json<PushDevice>("/mobile/devices/register", { method: "POST", body: { provider: "expo", token, events } }),
+      current: () => json<PushDevice | null>("/mobile/devices/current"),
+      update: (deviceId: string, body: { enabled?: boolean; events?: PushEvent[] }) =>
+        json<PushDevice>(`/mobile/devices/${enc(deviceId)}`, { method: "PATCH", body }),
+      remove: (deviceId: string) => json<{ ok: boolean }>(`/mobile/devices/${enc(deviceId)}`, { method: "DELETE" }),
+    },
+    knowledge: {
+      listCollections: () => json<{ collections: KnowledgeCollection[] }>("/knowledge/collections"),
+      createCollection: (name: string, description = "") =>
+        json<KnowledgeCollection>("/knowledge/collections", { method: "POST", body: { name, description } }),
+      listDocuments: (collectionId: string) =>
+        json<{ documents: KnowledgeDocument[] }>(`/knowledge/collections/${enc(collectionId)}/documents`),
+      /** `form` must contain a `file` field (and optionally `title`). */
+      upload: (collectionId: string, form: FormData) =>
+        json<KnowledgeDocument>(`/knowledge/collections/${enc(collectionId)}/upload`, { method: "POST", body: form }),
+      removeDocument: (documentId: string) =>
+        json<{ deleted: boolean }>(`/knowledge/documents/${enc(documentId)}`, { method: "DELETE" }),
     },
     account: {
       requestDeletion: () => json<AccountDeletionRequest>("/account/deletion", { method: "POST" }),

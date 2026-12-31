@@ -1,21 +1,27 @@
 import Constants from "expo-constants";
-import { Stack } from "expo-router";
-import { useState } from "react";
-import { Alert, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Stack, router } from "expo-router";
+import { useEffect, useState } from "react";
+import { Alert, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Banner, Button, Card, Field, textStyles } from "@/components/ui";
+import { authenticateWithBiometrics, isBiometricsAvailable } from "@/services/biometrics";
 import { useAuth, useClient } from "@/stores/auth";
 import { colors, spacing } from "@/theme";
 
 type DeletionStep = "idle" | "code-sent" | "submitting";
 
 export default function SettingsScreen() {
-  const { serverUrl, email, signOut, resetServer, replaceToken } = useAuth();
+  const { serverUrl, email, biometricEnabled, setBiometricEnabled, signOut, resetServer, replaceToken } = useAuth();
   const client = useClient();
   const [busy, setBusy] = useState(false);
+  const [bioAvailable, setBioAvailable] = useState(false);
   const [step, setStep] = useState<DeletionStep>("idle");
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    void isBiometricsAvailable().then(setBioAvailable);
+  }, []);
 
   const run = async (task: () => Promise<void>) => {
     setBusy(true);
@@ -27,6 +33,19 @@ export default function SettingsScreen() {
     } finally {
       setBusy(false);
     }
+  };
+
+  const toggleBiometric = async (next: boolean) => {
+    setError(null);
+    if (next) {
+      if (!bioAvailable) {
+        setError("当前设备未录入面容或指纹识别，无法开启应用锁");
+        return;
+      }
+      const verified = await authenticateWithBiometrics("验证身份以启用应用锁");
+      if (!verified) return;
+    }
+    await setBiometricEnabled(next);
   };
 
   const confirmSignOut = () =>
@@ -96,6 +115,28 @@ export default function SettingsScreen() {
         </Card>
 
         <View style={styles.group}>
+          <Button title="推送通知" variant="secondary" onPress={() => router.push("/settings/notifications")} disabled={busy} />
+          <Button title="知识库管理" variant="secondary" onPress={() => router.push("/knowledge")} disabled={busy} />
+        </View>
+
+        <Card>
+          <View style={styles.switchRow}>
+            <View style={styles.flex}>
+              <Text style={textStyles.body}>面容 / 指纹应用锁</Text>
+              <Text style={textStyles.muted}>
+                {bioAvailable ? "切到后台再返回时需要验证身份" : "设备未开启系统生物识别"}
+              </Text>
+            </View>
+            <Switch
+              value={biometricEnabled}
+              onValueChange={(v) => void toggleBiometric(v)}
+              disabled={busy || (!bioAvailable && !biometricEnabled)}
+              trackColor={{ true: colors.accent }}
+            />
+          </View>
+        </Card>
+
+        <View style={styles.group}>
           <Button title="退出登录" variant="secondary" onPress={confirmSignOut} disabled={busy} />
           <Button title="更换服务器" variant="secondary" onPress={confirmResetServer} disabled={busy} />
         </View>
@@ -138,5 +179,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   content: { padding: spacing.md, gap: spacing.md },
   group: { gap: spacing.sm },
+  flex: { flex: 1 },
+  switchRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.md },
   version: { textAlign: "center", marginTop: spacing.lg },
 });

@@ -16,7 +16,9 @@ export default function AppLayout() {
       <Stack.Screen name="tasks/[sessionId]" options={{ title: "任务", presentation: "modal" }} />
       <Stack.Screen name="workspace/index" options={{ title: "工作区", presentation: "modal" }} />
       <Stack.Screen name="workspace/file" options={{ title: "文件" }} />
+      <Stack.Screen name="knowledge/index" options={{ title: "知识库" }} />
       <Stack.Screen name="settings/index" options={{ title: "设置" }} />
+      <Stack.Screen name="settings/notifications" options={{ title: "推送通知" }} />
     </Stack>
   );
 }

@@ -22,7 +22,11 @@ import { useChatSession } from "@/hooks/useChatSession";
 import { colors, spacing } from "@/theme";
 
 export default function ChatScreen() {
-  const { sessionId, title } = useLocalSearchParams<{ sessionId: string; title?: string }>();
+  const { sessionId, title, approvalId } = useLocalSearchParams<{
+    sessionId: string;
+    title?: string;
+    approvalId?: string;
+  }>();
   const chat = useChatSession(sessionId);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
@@ -30,6 +34,10 @@ export default function ChatScreen() {
   const atBottomRef = useRef(true);
 
   const busy = chat.streaming || chat.runId !== null;
+  const targetApprovalFound = approvalId ? chat.approvals.some((a) => a.approval_id === approvalId) : true;
+  const orderedApprovals = approvalId
+    ? [...chat.approvals].sort((a, b) => (a.approval_id === approvalId ? -1 : b.approval_id === approvalId ? 1 : 0))
+    : chat.approvals;
 
   const onScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
@@ -79,6 +87,9 @@ export default function ChatScreen() {
       >
         {chat.error ? <Banner tone="error" text={chat.error} onDismiss={chat.clearNotice} /> : null}
         {chat.notice ? <Banner text={chat.notice} onDismiss={chat.clearNotice} /> : null}
+        {!chat.loading && approvalId && !targetApprovalFound ? (
+          <Banner text="该审批请求已被处理或已失效" />
+        ) : null}
         {chat.loading ? (
           <View style={styles.center}>
             <ActivityIndicator color={colors.accent} />
@@ -101,12 +112,13 @@ export default function ChatScreen() {
             )}
           />
         )}
-        {chat.approvals.length > 0 ? (
+        {orderedApprovals.length > 0 ? (
           <ScrollView style={styles.approvals} contentContainerStyle={styles.approvalsContent}>
-            {chat.approvals.map((approval) => (
+            {orderedApprovals.map((approval) => (
               <ApprovalCard
                 key={approval.approval_id}
                 approval={approval}
+                highlighted={approval.approval_id === approvalId}
                 onDecide={(approved, scope) => chat.decideApproval(approval, approved, scope)}
               />
             ))}

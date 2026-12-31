@@ -5,6 +5,9 @@ const KEYS = {
   serverUrl: "multiclaw.serverUrl",
   token: "multiclaw.accessToken",
   email: "multiclaw.email",
+  privacyAccepted: "multiclaw.privacyAccepted",
+  biometricLock: "multiclaw.biometricLock",
+  pushDeviceId: "multiclaw.pushDeviceId",
 } as const;
 
 export type StoredKey = keyof typeof KEYS;
