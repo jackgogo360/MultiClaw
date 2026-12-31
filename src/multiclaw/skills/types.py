@@ -46,6 +46,8 @@ class Skill:
     resources: dict[str, str] = field(default_factory=dict)
     level: DisclosureLevel = DisclosureLevel.METADATA
     active: bool = False
+    # Evolved skills never auto-trigger on their bare name and carry no filesystem resources.
+    evolved: bool = False
 
     @property
     def description(self) -> str:
@@ -57,7 +59,7 @@ class Skill:
 
     @property
     def keyword_triggers(self) -> list[str]:
-        keywords = [self.name]
+        keywords = [] if self.evolved else [self.name]
         for t in self.triggers:
             if t.type == TriggerType.KEYWORD:
                 for keyword in t.keywords:

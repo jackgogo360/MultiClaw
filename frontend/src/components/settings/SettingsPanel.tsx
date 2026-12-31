@@ -2,6 +2,7 @@ import { useState } from "react";
 import { AuditLogsSettings } from "./AuditLogsSettings";
 import { CapabilitiesSettings } from "./CapabilitiesSettings";
 import { DeletionSettings } from "./DeletionSettings";
+import { EvolutionSettings } from "./EvolutionSettings";
 import { InstructionsSettings } from "./InstructionsSettings";
 import { MemoryKnowledgeSettings } from "./MemoryKnowledgeSettings";
 import { ModelSettings } from "./ModelSettings";
@@ -13,6 +14,7 @@ import {
   CpuIcon,
   DatabaseIcon,
   KeyIcon,
+  RefreshIcon,
   ShieldIcon,
   SlidersIcon,
   SparklesIcon,
@@ -27,6 +29,7 @@ type SettingsTab =
   | "instructions"
   | "capabilities"
   | "knowledge"
+  | "evolution"
   | "permissions"
   | "audit"
   | "usage"
@@ -43,6 +46,7 @@ const GROUPS: {
       { id: "instructions", label: "Instructions", icon: SparklesIcon },
       { id: "capabilities", label: "Tools & MCP", icon: TerminalIcon },
       { id: "knowledge", label: "Memory & RAG", icon: DatabaseIcon },
+      { id: "evolution", label: "Evolution", icon: RefreshIcon },
     ],
   },
   {
@@ -86,7 +90,7 @@ export function SettingsPanel({
             <div>
               <h2 className="text-base font-semibold text-foreground">Settings</h2>
               <p className="text-xs text-muted-foreground">
-                Manage secrets, model routing, instructions, capabilities, memory, permissions, audit logs, usage, and account lifecycle.
+                Manage secrets, model routing, instructions, capabilities, memory, evolution, permissions, audit logs, usage, and account lifecycle.
               </p>
             </div>
           </div>
@@ -136,6 +140,7 @@ export function SettingsPanel({
             {tab === "instructions" && <InstructionsSettings />}
             {tab === "capabilities" && <CapabilitiesSettings />}
             {tab === "knowledge" && <MemoryKnowledgeSettings />}
+            {tab === "evolution" && <EvolutionSettings />}
             {tab === "permissions" && <PermissionRulesSettings />}
             {tab === "audit" && <AuditLogsSettings />}
             {tab === "usage" && <UsageSettings />}

@@ -60,6 +60,11 @@ class SkillActivator:
         if skill.level == DisclosureLevel.METADATA:
             load_skill_body(skill)
             logger.info("Loaded body for skill '%s' (%d chars)", skill.name, len(skill.body))
+        max_tokens = skill.metadata.max_tokens
+        if max_tokens > 0 and len(skill.body) > max_tokens * 4:
+            logger.warning("Skill '%s' body exceeds max_tokens=%d; truncating",
+                           skill.name, max_tokens)
+            skill.body = skill.body[: max_tokens * 4]
         load_skill_resources(skill)
         if skill.resources:
             logger.info("Loaded %d resource(s) for skill '%s'", len(skill.resources), skill.name)

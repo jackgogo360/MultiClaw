@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import inspect
+import logging
 import re
 import uuid
 from collections.abc import Callable
@@ -60,6 +61,8 @@ _MYSQL_MISSING_TABLE_RE = re.compile(
     re.IGNORECASE,
 )
 
+
+logger = logging.getLogger(__name__)
 
 class _DatabaseBackedMemory(MemoryProtocol):
     def __init__(self, database: Database) -> None:
@@ -156,10 +159,13 @@ class RuntimeFactory:
 
             skill_manager = SkillManager(
                 project_root=workspace_root,
+                extra_dirs=self.settings.skill.extra_dirs,
                 max_active=self.settings.skill.max_active,
+                workspace_only=True,
             )
             if self.settings.skill.enabled:
                 skill_manager.discover()
+                await self._attach_evolved_skills(skill_manager, context)
 
             registry = self._build_registry(workspace_root, event_bus, sandbox_controller)
             mcp_manager = self._build_mcp_manager(
@@ -189,6 +195,8 @@ class RuntimeFactory:
                 settings=self.settings,
                 generator=plan_generator,
             )
+            overrides = await self._harness_overrides(context)
+            extra = {"harness_overrides": overrides} if overrides else {}
             agent = self._build_agent(
                 registry,
                 scheduler,
@@ -196,6 +204,7 @@ class RuntimeFactory:
                 skill_manager,
                 router=router,
                 planner=plan_generator,
+                **extra,
             )
         except BaseException as primary:
             self._cleanup_create_failure(
@@ -325,7 +334,16 @@ class RuntimeFactory:
         *,
         router: ModelRouter,
         planner: PlanGenerator,
+        harness_overrides: dict[str, int] | None = None,
     ) -> MultiClawAgent:
+        settings = self.settings
+        if harness_overrides:
+            from multiclaw.evolution.harness_params import apply_params
+            try:
+                settings = apply_params(self.settings, harness_overrides)
+            except Exception as error:
+                logger.warning("harness params rejected error_type=%s", type(error).__name__)
+
         async def knowledge_retriever(
             context: TenantContext,
             query: str,
@@ -333,7 +351,7 @@ class RuntimeFactory:
         ) -> list[MemoryEntry]:
             vectors = await compute_embeddings(
                 [query],
-                settings=self.settings,
+                settings=settings,
                 secret_resolver=self.secret_resolver,
                 context=context,
             )
@@ -366,8 +384,8 @@ class RuntimeFactory:
                 for hit in hits
             ]
 
-        return MultiClawAgent(
-            settings=self.settings,
+        agent = MultiClawAgent(
+            settings=settings,
             router=router,
             registry=registry,
             scheduler=scheduler,
@@ -377,6 +395,29 @@ class RuntimeFactory:
             skill_manager=skill_manager,
             knowledge_retriever=knowledge_retriever,
         )
+        provider = getattr(self, "evolution_experiences", None)
+        if provider is not None:
+            agent.context_builder.experience_provider = provider
+        return agent
+
+    async def _harness_overrides(self, context: TenantContext) -> dict[str, int]:
+        facade = getattr(self, "evolution_facade", None)
+        if facade is None:
+            return {}
+        return await facade.harness_params(context)
+
+    async def _attach_evolved_skills(self, skill_manager: SkillManager, context: TenantContext) -> None:
+        """Freeze the active evolved Skill snapshot into this runtime; failures never block creation."""
+        facade = getattr(self, "evolution_facade", None)
+        if facade is None:
+            return
+        try:
+            bundle = await facade.snapshot(context)
+            skill_manager.register_evolved(bundle.skills)
+            skill_manager.evolution_bundle_digest = bundle.digest
+            skill_manager.evolution_artifact_ids = {s.name: i for s, i in zip(bundle.skills, bundle.artifact_ids)}
+        except Exception as error:
+            logger.warning("evolution snapshot failed error_type=%s", type(error).__name__)
 
     def _build_router(self, context: TenantContext) -> ModelRouter:
         async def credential_resolver(provider_name: str) -> ResolvedCredentials:

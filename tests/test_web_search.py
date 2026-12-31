@@ -15,7 +15,8 @@ class TestWebSearchTool:
 
     @pytest.mark.asyncio
     async def test_web_search_returns_error_for_unknown_engine(self):
-        builder = WebSearchToolBuilder()
+        # Unknown fallbacks keep the test hermetic (no network, deterministic).
+        builder = WebSearchToolBuilder(fallback_engines=["also-unknown"])
         result = await builder.build(
             builder.validate({"query": "test", "engine": "nonexistent"})
         ).execute()

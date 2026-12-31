@@ -710,6 +710,12 @@ async def test_purge_account_uses_restricted_fk_order_and_retains_other_tenant_r
         ]
 
     assert seen_tables == [
+        "evolution_verifications",
+        "evolution_artifacts",
+        "evolution_proposals",
+        "evolution_experiences",
+        "evolution_eval_anchors",
+        "evolution_traces",
         "agent_team_messages",
         "agent_jobs",
         "agent_team_tasks",

@@ -21,11 +21,13 @@ class SkillManager:
     def __init__(self, project_root: str | Path | None = None,
                  user_dirs: list[str | Path] | None = None,
                  extra_dirs: list[str | Path] | None = None,
-                 max_active: int = 5):
+                 max_active: int = 5,
+                 workspace_only: bool = False):
         self._discovery = SkillDiscovery(
             project_root=project_root,
             user_dirs=user_dirs,
             extra_dirs=extra_dirs,
+            workspace_only=workspace_only,
         )
         self._activator = SkillActivator(max_active=max_active)
         self._skills: dict[str, Skill] = {}
@@ -36,6 +38,16 @@ class SkillManager:
         logger.info("SkillManager: %d skill(s) available after discovery",
                     len(self._skills))
         return self._skills
+
+    def register_evolved(self, skills: list[Skill]) -> list[str]:
+        """Add evolved skills without overriding any authored skill of the same name."""
+        added = []
+        for skill in skills:
+            if skill.name in self._skills:
+                continue
+            self._skills[skill.name] = skill
+            added.append(skill.name)
+        return added
 
     @property
     def skills(self) -> dict[str, Skill]:

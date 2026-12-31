@@ -209,6 +209,26 @@ JSON 合约：
 
 启用子 Agent 后，`delegate_tasks` 只向子任务开放内置 `read_file`、`glob`、`grep`、`list_dir` 和 `find_dir`；不开放网络、写入、Shell、代码执行、MCP 或再次委派。子任务可选默认模型或 `llm.model_providers` 中显式配置的模型。子任务继承父 Run 的租户作用域、取消和总 Token 额度，结果按输入顺序返回。崩溃恢复可重新执行这一只读委派，可能重复消耗模型 Token；子任务尚无独立持久化 Run。
 
+## 自演化：evolution
+
+证据门控的自演化（设计见[RSI Harness 架构设计](superpowers/specs/2026-12-31-rsi-harness-architecture-design.md)）。默认关闭，关闭时在线运行路径零改动。
+
+| 配置 | 默认值 / 约束 | 说明 |
+|---|---|---|
+| `evolution.enabled` | `false` | 总开关 |
+| `evolution.mode` | `observe_only` | `observe_only` 仅归档脱敏 Trace；`propose_only` 生成并验证提案但不自动生效；`auto_tier1` 允许硬验证通过的 Tier 1 Skill 自动激活 |
+| `evolution.allowed_tiers` | `["tier1"]` | 允许触发提案的层级：`tier1`、`tier2`、`tier3a`；`tier3a` 仅允许调节白名单参数 `no_progress_repeat_limit`、`reflection_max_attempts`，需注入外部 `BenchmarkRunner` 且永不自动批准 |
+| `evolution.proposer_model` | `""` | 提案模型路由名，空值使用默认模型 |
+| `evolution.daily_token_budget` | `100000` / `>=0` | 单租户每日演化专用 Token 限额 |
+| `evolution.max_proposals_per_day` | `10` / `1..100` | 单工作区每日提案上限 |
+| `evolution.cooldown_minutes` | `1440` / `>=5` | 同一失败指纹的冷却窗口 |
+| `evolution.replay_repeats` | `3` / `1..5` | 失败用例独立重放次数 |
+| `evolution.max_regression_anchors` | `20` / `1..100` | 每次验证运行的回归锚点上限 |
+| `evolution.max_auto_skills_per_workspace` | `20` / `1..100` | 每个工作区自动 Skill 上限 |
+| `evolution.max_break_even_tasks` | `500` / `>=1` | 回本任务数超限则禁止自动激活 |
+
+对应环境变量使用 `MULTICLAW_EVOLUTION__` 加大写字段名。
+
 ## 协作：collaboration
 
 独立子任务与 Agent Team 使用下面的 `collaboration` 开关；上述 `delegate_tasks` 是旧的只读工具调用。

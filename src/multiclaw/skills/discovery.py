@@ -33,9 +33,18 @@ class SkillDiscovery:
 
     def __init__(self, project_root: str | Path | None = None,
                  user_dirs: list[str | Path] | None = None,
-                 extra_dirs: list[str | Path] | None = None):
+                 extra_dirs: list[str | Path] | None = None,
+                 workspace_only: bool = False):
         self._project_root = Path(project_root) if project_root else Path.cwd()
-        self._user_dirs = [Path(d) for d in (user_dirs or USER_SKILL_DIRS)]
+        self._workspace_only = workspace_only
+        if workspace_only:
+            # Source policy: no home directory, no ancestor walk.
+            self._user_dirs: list[Path] = [Path(d) for d in (user_dirs or [])]
+        else:
+            # ``None`` means "use defaults"; an explicit empty list means none.
+            self._user_dirs = [
+                Path(d) for d in (USER_SKILL_DIRS if user_dirs is None else user_dirs)
+            ]
         self._extra_dirs = [Path(d) for d in (extra_dirs or [])]
 
     def discover(self) -> dict[str, Skill]:
@@ -83,6 +92,13 @@ class SkillDiscovery:
         At each ancestor, checks both .multiclaw/skills/ and .agents/skills/.
         """
         dirs: list[Path] = []
+        if self._workspace_only:
+            root = self._project_root.resolve()
+            for dir_name in PROJECT_SKILL_DIR_NAMES:
+                candidate = root / dir_name
+                if candidate.is_dir() and not candidate.is_symlink():
+                    dirs.append(candidate)
+            return dirs
         current = self._project_root.resolve()
         home = Path.home().resolve()
 
@@ -106,9 +122,12 @@ class SkillDiscovery:
             return skills
 
         for entry in sorted(directory.iterdir()):
-            if not entry.is_dir():
+            if entry.is_symlink() or not entry.is_dir():
                 continue
             skill_file = entry / SKILL_FILENAME
+            if skill_file.is_symlink():
+                logger.warning("Ignoring symlinked skill file %s", skill_file)
+                continue
             if skill_file.is_file():
                 try:
                     skill = parse_skill_file(skill_file)

@@ -118,13 +118,14 @@ class DeletionWorker:
                     return False
                 job = refreshed
                 workspace = self._workspace_resolver.resolve(TenantContext(job.tenant_id, workspace_id))
-                storage = workspace.parent / ".agent-workspaces"
-                if hasattr(self._workspace_resolver, "root") and storage.exists():
-                    expected_tenant = self._workspace_resolver.root / job.tenant_id
-                    if (workspace.parent != expected_tenant or expected_tenant.resolve() != expected_tenant
-                            or storage.is_symlink() or storage.resolve() != expected_tenant / ".agent-workspaces"):
-                        raise ValueError("invalid agent workspace containment")
-                    agent_storage.add(storage)
+                for storage_name in (".agent-workspaces", ".evolution-workspaces"):
+                    storage = workspace.parent / storage_name
+                    if hasattr(self._workspace_resolver, "root") and storage.exists():
+                        expected_tenant = self._workspace_resolver.root / job.tenant_id
+                        if (workspace.parent != expected_tenant or expected_tenant.resolve() != expected_tenant
+                                or storage.is_symlink() or storage.resolve() != expected_tenant / storage_name):
+                            raise ValueError("invalid agent workspace containment")
+                        agent_storage.add(storage)
                 self._remove_workspace_tree(workspace)
             for storage in agent_storage:
                 self._remove_workspace_tree(storage)

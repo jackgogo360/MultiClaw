@@ -220,6 +220,24 @@ mock 邮件模式只跳过 provider 调用，不返回验证码，因此适合�
 
 团队成员改动只能走整体接受；重叠文件和基线变化会被拒绝。内部 Agent 会话不用于普通聊天。生命周期见[协作指南](collaboration.md)。
 
+## 自演化审阅：`/api/evolution`
+
+仅在 `evolution.enabled = true` 时可用，否则返回 `503`（`overview` 返回 `enabled: false`）。所有写接口遵循 Cookie + CSRF，作用域取自 `TenantContext`，跨租户资源一律 `404`。
+
+| 路径 | 方法 | 说明 |
+|---|---|---|
+| `/api/evolution/overview` | GET | 模式、待审阅数、生效产物数、当日搜索 Token 用量 |
+| `/api/evolution/proposals` | GET | 提案列表，可用 `status` 过滤 |
+| `/api/evolution/proposals/{id}` | GET | 提案详情，含候选内容与验证报告 |
+| `/api/evolution/proposals/{id}/approve` | POST | 激活已验证提案；请求体 `expected_version` + `expected_digest`，不匹配返回 `409` |
+| `/api/evolution/proposals/{id}/reject` | POST | 拒绝提案并进入 Regret Ledger；请求体 `expected_version` |
+| `/api/evolution/artifacts` | GET | 版本化产物列表，可用 `tier` 过滤 |
+| `/api/evolution/artifacts/{id}/rollback` | POST | 回滚当前生效版本并恢复前驱；请求体 `expected_version` |
+| `/api/evolution/experiences` | GET | Tier 2 经验列表（未启用 `tier2` 时为空） |
+| `/api/evolution/experiences` | POST | 添加用户偏好（仅 `preference`；`verified_lesson` 只能由有完成态证据 Run 的系统反思写入） |
+| `/api/evolution/experiences/{id}/retire` | POST | 淘汰经验；请求体 `expected_version` |
+| `/api/evolution/params/proposals` | POST | 提交 Tier 3a 参数候选（`trace_id`、`params`、`rationale`）；仅白名单整数参数且范围校验；须通过外部基准的双基线门槛才进入 `verified`，且只能人工批准 |
+
 ## Secret：`/api/secrets`
 
 `provider` path 参数不含冒号时视为 LLM provider，例如 `openai` → kind `llm`、name `openai`；也可以使用 `{kind}:{providerName}`。
