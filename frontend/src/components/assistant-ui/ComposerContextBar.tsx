@@ -11,6 +11,14 @@ import {
 import { artifactStore } from "@/lib/artifact-store";
 import { composerContextStore } from "@/lib/composer-context-store";
 import { preferencesStore } from "@/lib/preferences-store";
+import {
+  BookOpenIcon,
+  FileCodeIcon,
+  PinIcon,
+  SparklesIcon,
+  TerminalIcon,
+  XIcon,
+} from "@/components/ui/Icons";
 
 type SuggestionItem =
   | {
@@ -249,37 +257,50 @@ export function ComposerContextBar() {
         <div
           role="listbox"
           aria-label={activePicker === "at" ? "Context reference suggestions" : "Slash command suggestions"}
-          className="max-h-56 overflow-y-auto rounded-xl border border-border bg-elevated p-1.5 shadow-lg"
+          className="max-h-56 overflow-y-auto rounded-xl border border-border-strong bg-surface p-1.5 shadow-2xl"
         >
-          <div className="flex items-center justify-between px-2 py-1 text-[10px] uppercase tracking-wide text-muted-foreground">
+          <div className="flex items-center justify-between border-b border-border/60 px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
             <span>
               {activePicker === "at" ? "Pin @file, @doc, or @skill context" : "Slash commands & skills"}
             </span>
             <button
               type="button"
               onClick={() => setManualMode(null)}
-              className="rounded px-1.5 py-0.5 text-[10px] hover:bg-surface hover:text-foreground"
+              className="rounded border border-border px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground hover:border-accent/50 hover:text-foreground"
             >
               Esc
             </button>
           </div>
           {loading && suggestions.length === 0 ? (
-            <div className="px-2 py-2 text-xs text-muted-foreground">Loading suggestions...</div>
+            <div className="px-3 py-2.5 text-xs text-muted-foreground">Loading suggestions...</div>
           ) : suggestions.length === 0 ? (
-            <div className="px-2 py-2 text-xs text-muted-foreground">No matching context found.</div>
+            <div className="px-3 py-2.5 text-xs text-muted-foreground">No matching context found.</div>
           ) : (
-            suggestions.map((item) => (
-              <button
-                key={item.key}
-                type="button"
-                role="option"
-                onClick={() => handleSelectSuggestion(item)}
-                className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-surface"
-              >
-                <span className="truncate font-mono text-accent">{item.title}</span>
-                <span className="truncate text-[11px] text-muted-foreground">{item.subtitle}</span>
-              </button>
-            ))
+            <div className="mt-1 space-y-0.5">
+              {suggestions.map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  role="option"
+                  onClick={() => handleSelectSuggestion(item)}
+                  className="flex w-full items-center justify-between gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-elevated"
+                >
+                  <span className="flex min-w-0 items-center gap-2 font-mono text-accent">
+                    {item.kind === "file" ? (
+                      <FileCodeIcon size={13} />
+                    ) : item.kind === "doc" ? (
+                      <BookOpenIcon size={13} />
+                    ) : item.kind === "skill" ? (
+                      <SparklesIcon size={13} />
+                    ) : (
+                      <TerminalIcon size={13} />
+                    )}
+                    <span className="truncate">{item.title}</span>
+                  </span>
+                  <span className="truncate text-[11px] text-muted-foreground">{item.subtitle}</span>
+                </button>
+              ))}
+            </div>
           )}
         </div>
       )}
@@ -292,9 +313,14 @@ export function ComposerContextBar() {
               setLoadedOnce(false);
               setManualMode((prev) => (prev === "at" ? null : "at"));
             }}
-            className="rounded-md border border-border bg-input px-2 py-0.5 text-[11px] text-muted-foreground hover:border-accent hover:text-accent"
+            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+              manualMode === "at"
+                ? "border-accent/55 bg-accent/15 text-accent"
+                : "border-border bg-input/90 text-muted-foreground hover:border-accent/50 hover:text-foreground"
+            }`}
           >
-            @ Add Context
+            <PinIcon size={11} className="text-accent" />
+            <span>@ Add Context</span>
           </button>
           <button
             type="button"
@@ -302,14 +328,19 @@ export function ComposerContextBar() {
               setLoadedOnce(false);
               setManualMode((prev) => (prev === "slash" ? null : "slash"));
             }}
-            className="rounded-md border border-border bg-input px-2 py-0.5 text-[11px] text-muted-foreground hover:border-accent hover:text-accent"
+            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+              manualMode === "slash"
+                ? "border-accent/55 bg-accent/15 text-accent"
+                : "border-border bg-input/90 text-muted-foreground hover:border-accent/50 hover:text-foreground"
+            }`}
           >
-            / Commands
+            <TerminalIcon size={11} className="text-accent" />
+            <span>/ Commands</span>
           </button>
           {refs.map((ref, idx) => (
             <span
               key={`${ref.kind}:${ref.ref_id}:${ref.start_line ?? ""}:${idx}`}
-              className="inline-flex items-center gap-1 rounded-md border border-accent/40 bg-accent/10 px-2 py-0.5 text-[11px] text-accent"
+              className="inline-flex items-center gap-1 rounded-lg border border-accent/35 bg-accent/12 px-2 py-0.5 text-[11px] text-accent"
             >
               {ref.kind === "file" ? (
                 <button
@@ -328,15 +359,15 @@ export function ComposerContextBar() {
                 type="button"
                 aria-label={`Remove context ${ref.label || ref.ref_id}`}
                 onClick={() => composerContextStore.removeRef(idx)}
-                className="ml-0.5 text-muted-foreground hover:text-foreground"
+                className="ml-0.5 rounded p-0.5 text-muted-foreground hover:text-foreground"
               >
-                ×
+                <XIcon size={11} />
               </button>
             </span>
           ))}
         </div>
         {refs.length > 0 && (
-          <span className="text-[10px] text-muted-foreground">
+          <span className="font-mono text-[10px] text-muted-foreground">
             ~{totalEstimatedTokens} pinned tok
           </span>
         )}

@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-lang="zh">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Web 控制台操作手册 — MultiClaw</title>
+  <meta name="description" content="MultiClaw Web 控制台完整操作手册：登录、会话管理、@ 上下文钉选、/ 指令模板、文件与 Git Diff 抽屉、Durable Plans、Team 协作与 9 栏设置。" />
+  <link rel="icon" href="assets/img/multiclaw.png" type="image/png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="assets/css/site.css" />
+  <script>
+    (function(){
+      var p = new URLSearchParams(window.location.search).get("lang");
+      var s = null;
+      try { s = localStorage.getItem("multiclaw_lang"); } catch (e) {}
+      var l = (p === "zh" || p === "en") ? p : ((s === "zh" || s === "en") ? s : "zh");
+      document.documentElement.dataset.lang = l;
+      document.documentElement.lang = l === "en" ? "en" : "zh-CN";
+    })();
+  </script>
+</head>
+<body data-title-zh="Web 控制台操作手册 — MultiClaw" data-title-en="User Manual — MultiClaw" data-desc-zh="MultiClaw Web 控制台完整操作手册：登录、会话管理、@ 上下文钉选、/ 指令模板、文件与 Git Diff 抽屉、Durable Plans、Team 协作与 9 栏设置。" data-desc-en="Complete MultiClaw Web Console User Manual covering sign-in, context pins, slash templates, file/diff drawer, Durable Plans, teams, automations, and 9-tab settings.">
+  <header class="site-header">
+    <div class="header-inner">
+      <div style="display:flex;align-items:center;gap:12px;">
+        <a href="index.html" class="brand">
+          <img src="assets/img/multiclaw.png" alt="MultiClaw logo" width="32" height="32" />
+          <span>MultiClaw</span>
+          <span class="brand-version">v0.1.0-dev</span>
+        </a>
+      </div>
+      <nav class="top-nav" aria-label="Primary navigation">
+        <a href="index.html"><span class="t-zh">概览</span><span class="t-en">Overview</span></a><a href="architecture.html"><span class="t-zh">架构</span><span class="t-en">Architecture</span></a><a href="memory-rag.html"><span class="t-zh">RAG 记忆</span><span class="t-en">Memory & RAG</span></a><a href="security-sandbox.html"><span class="t-zh">安全沙箱</span><span class="t-en">Security</span></a><a href="api-reference.html"><span class="t-zh">API</span><span class="t-en">API</span></a><a href="user-manual.html" class="active"><span class="t-zh">操作手册</span><span class="t-en">Manual</span></a><a href="quickstart.html"><span class="t-zh">快速开始</span><span class="t-en">Quickstart</span></a>
+      </nav>
+      <div class="header-actions">
+        <div class="lang-switch" role="group" aria-label="Language switcher">
+          <button type="button" class="lang-btn" data-set-lang="zh" aria-pressed="true">中文</button>
+          <button type="button" class="lang-btn" data-set-lang="en" aria-pressed="false">EN</button>
+        </div>
+        <a class="gh-link" href="https://github.com/jackgogo360/MultiClaw" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <button type="button" id="mobile-menu-btn" class="mobile-menu-btn" aria-expanded="false" aria-controls="docs-sidebar"><span class="t-zh">导航</span><span class="t-en">Menu</span></button>
+      </div>
+    </div>
+  </header>
+  <div class="docs-shell">
+    <aside id="docs-sidebar" class="sidebar" aria-label="Documentation navigation"><div class="sidebar-group"><div class="sidebar-title"><span class="t-zh">核心平台</span><span class="t-en">Core Platform</span></div><ul class="sidebar-links"><li><a href="index.html"><span class="t-zh">概览首页</span><span class="t-en">Overview</span></a></li><li><a href="architecture.html"><span class="t-zh">五层分层架构</span><span class="t-en">Architecture</span></a></li><li><a href="quickstart.html"><span class="t-zh">快速开始与部署</span><span class="t-en">Quickstart & Deploy</span></a></li></ul></div><div class="sidebar-group"><div class="sidebar-title"><span class="t-zh">运行时与智能</span><span class="t-en">Runtime & Intelligence</span></div><ul class="sidebar-links"><li><a href="models-context.html"><span class="t-zh">模型路由与上下文</span><span class="t-en">Models & Context</span></a></li><li><a href="memory-rag.html"><span class="t-zh">记忆与 Hybrid RAG</span><span class="t-en">Memory & Hybrid RAG</span></a></li><li><a href="workflows-plans.html"><span class="t-zh">工作流 · Plan · Trace</span><span class="t-en">Workflows, Plans & Trace</span></a></li><li><a href="collaboration.html"><span class="t-zh">子 Agent 与 Team</span><span class="t-en">Sub-Agents & Teams</span></a></li></ul></div><div class="sidebar-group"><div class="sidebar-title"><span class="t-zh">集成、界面与安全</span><span class="t-en">Integration, UI & Security</span></div><ul class="sidebar-links"><li><a href="automations.html"><span class="t-zh">定时任务与通知渠道</span><span class="t-en">Automations & Channels</span></a></li><li><a href="web-console.html"><span class="t-zh">Web 工作台与交互</span><span class="t-en">Web Console</span></a></li><li><a href="user-manual.html" class="active"><span class="t-zh">控制台操作手册</span><span class="t-en">User Manual</span></a></li><li><a href="security-sandbox.html"><span class="t-zh">安全治理与沙箱</span><span class="t-en">Security & Sandbox</span></a></li></ul></div><div class="sidebar-group"><div class="sidebar-title"><span class="t-zh">参考与质量门禁</span><span class="t-en">Reference & Quality</span></div><ul class="sidebar-links"><li><a href="api-reference.html"><span class="t-zh">HTTP & SSE 接口全览</span><span class="t-en">API Reference</span></a></li><li><a href="testing-evals.html"><span class="t-zh">测试与 Eval 评测</span><span class="t-en">Testing & Evals</span></a></li></ul></div></aside>
+    <main class="article-panel">
+      <div class="breadcrumb">
+        <a href="index.html"><span class="t-zh">首页</span><span class="t-en">Home</span></a>
+        <span>/</span>
+        <span><span class="t-zh">集成、界面与安全</span><span class="t-en">Integration, UI & Security</span></span>
+      </div>
+      <h1><span class="t-zh">Web 控制台操作手册</span><span class="t-en">Web Console User Manual</span></h1>
+      <p class="article-lead"><span class="t-zh">从首次登录、精准上下文工程、计划审核、文件与 Diff 审阅到团队协作及 9 栏设置的完整实操指南。</span><span class="t-en">Step-by-step operational manual covering OTP sign-in, context engineering, Durable Plans, Git Diff review, teams, automations, and settings.</span></p>
+
+      <h2><span class="t-zh">四步工作流总览</span><span class="t-en">Four-Step Operator Workflow</span></h2>
+      <div class="flow-list">
+        <div class="flow-step"><div class="flow-num">01</div><h4><span class="t-zh">验证码登录</span><span class="t-en">OTP Sign-In</span></h4><p><span class="t-zh">邮箱获取 6 位验证码登录，自动初始化个人租户工作区。</span><span class="t-en">Sign in via 6-digit email OTP to initialize your isolated workspace.</span></p></div>
+        <div class="flow-step"><div class="flow-num">02</div><h4><span class="t-zh">注入精准上下文</span><span class="t-en">Pin Exact Context</span></h4><p><span class="t-zh">使用 <code>@</code>、<code>/</code> 与文件行切片钉选代码和文档，切换模型与模式。</span><span class="t-en">Pin files, line ranges, docs, and skills with @ or insert / templates.</span></p></div>
+        <div class="flow-step"><div class="flow-num">03</div><h4><span class="t-zh">审核与追踪执行</span><span class="t-en">Approve &amp; Trace</span></h4><p><span class="t-zh">审核 DAG 计划与工具权限，随时查看 Tasks、Trace 与检查点 Fork。</span><span class="t-en">Review DAG plans, approve guarded tools, and inspect Trace timelines.</span></p></div>
+        <div class="flow-step"><div class="flow-num">04</div><h4><span class="t-zh">协作与自动化</span><span class="t-en">Collaborate &amp; Automate</span></h4><p><span class="t-zh">审阅 Writer worktree Diff 合入代码，配置 Cron、Webhook 与渠道告警。</span><span class="t-en">Accept reviewed Writer worktree diffs and schedule Cron/Webhook workflows.</span></p></div>
+      </div>
+
+      <h2><span class="t-zh">1. 界面分区与功能入口</span><span class="t-en">1. Workspace Layout &amp; Navigation</span></h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th><span class="t-zh">界面区域</span><span class="t-en">Region</span></th><th><span class="t-zh">核心控件</span><span class="t-en">Key Controls</span></th><th><span class="t-zh">主要用途</span><span class="t-en">Purpose</span></th></tr></thead>
+          <tbody>
+            <tr><td><strong><span class="t-zh">左侧边栏</span><span class="t-en">Left Sidebar</span></strong></td><td><code>+ New Chat</code> · <code>Search chats</code> · <code>Automations</code> · <code>Settings</code> · <code>Manual</code></td><td><span class="t-zh">新建、全文过滤、导出 Markdown、删除会话，以及进入自动化、设置中心与内置速查手册（窄屏自动折叠为抽屉）</span><span class="t-en">Create, filter, export, or delete chats; open Automations, Settings, and the built-in Manual modal</span></td></tr>
+            <tr><td><strong><span class="t-zh">顶部工作区栏</span><span class="t-en">Top Toolbar</span></strong></td><td><span class="t-zh">会话标题 · 状态灯 · </span><span class="t-en">Session Title · Status Pill · </span><code>Export .md</code> · <code>Workspace Files</code> · <code>Git Diff</code> · <code>Preview</code></td><td><span class="t-zh">实时展示 <code>Ready/Sending/Streaming</code> 状态并一键开关右侧工作区抽屉</span><span class="t-en">Shows live run state and toggles the right-hand Workspace &amp; Artifact Drawer</span></td></tr>
+            <tr><td><strong><span class="t-zh">折叠执行条</span><span class="t-en">Execution Ribbons</span></strong></td><td><code>Tasks</code> · <code>Agents &amp; teams</code></td><td><span class="t-zh">重连后台长任务、发送 <code>steer</code> 指令、打开 Trace 时间线，或管理多 Agent 团队</span><span class="t-en">Reconnect to background runs, steer active jobs, inspect Traces, or manage teams</span></td></tr>
+            <tr><td><strong><span class="t-zh">主对话区</span><span class="t-en">Main Thread</span></strong></td><td><span class="t-zh">起步卡片 · </span><span class="t-en">Starter Cards · </span><code>Context Used</code> · <code>PlanCard</code> · <code>ApprovalToolUI</code></td><td><span class="t-zh">点击空会话起步卡片快速填充 Prompt，审核计划与工具权限，执行分支/重编</span><span class="t-en">Start quickly from prompt cards, inspect recall provenance, approve plans/tools, and branch messages</span></td></tr>
+            <tr><td><strong><span class="t-zh">底部浮动输入区</span><span class="t-en">Floating Composer</span></strong></td><td><code>@ Add Context</code> · <code>/ Commands</code> · <code>Model</code> · <code>Planning mode</code> · <code>Stop</code> / <code>Send</code></td><td><span class="t-zh">钉选文件/文档/Skill 上下文，按轮切换模型与规划策略，提交或中止执行</span><span class="t-en">Pin context chips, override model or planning mode per turn, and send or stop generation</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2><span class="t-zh">2. 对话、@ 上下文钉选与 / 模板</span><span class="t-en">2. Chat, @ Context Pins &amp; / Templates</span></h2>
+      <div class="info-grid">
+        <div class="info-card">
+          <h3><span class="t-zh">@ 文件、文档与 Skill 引用</span><span class="t-en">@ File, Doc &amp; Skill Pins</span></h3>
+          <p><span class="t-zh">在输入框输入 <code>@</code> 或点击 <code>@ Add Context</code>，可选择工作区文件（<code>@file:</code>）、知识库文档（<code>@doc:</code>）或 Skill（<code>@skill:</code>）。芯片栏会实时估算 Token 消耗，并在助手回复上方生成可点击跳转的 <code>Context Used</code> 溯源卡片。</span><span class="t-en">Type @ or click "@ Add Context" to attach @file, @doc, or @skill chips with estimated token counts and clickable Context Used provenance cards.</span></p>
+        </div>
+        <div class="info-card">
+          <h3><span class="t-zh">/ 指令与消息分支操作</span><span class="t-en">/ Commands &amp; Message Branching</span></h3>
+          <p><span class="t-zh">输入 <code>/</code> 可插入 <code>/plan</code> 或 <code>Settings → Instructions</code> 中定义的模板。每条消息下方提供 <code>Copy</code>、<code>Preview Artifact</code>、<code>Edit</code>（编辑并分支）、<code>Regenerate</code> 与 <code>Branch</code>，无损探索多条对话路径。</span><span class="t-en">Type / to insert /plan or custom templates. Message actions let you Copy, Preview Artifact, Edit &amp; Branch, Regenerate, or Branch cleanly.</span></p>
+        </div>
+      </div>
+
+      <h2><span class="t-zh">3. 工作区文件、行切片与 Git Diff 抽屉</span><span class="t-en">3. Workspace Files, Line Slices &amp; Git Diff</span></h2>
+      <ul>
+        <li><span class="t-zh"><strong>只读文件树与行号预览</strong>：点击 <code>Workspace Files</code> 打开目录树，点击任意非受限文件即可按行号预览（<code>.git</code>、<code>.env*</code> 与越界链接受安全底线拦截）。</span><span class="t-en"><strong>File Tree &amp; Line Preview</strong>: click Workspace Files to browse repository files with line numbers (.git, .env*, and escaping symlinks stay blocked).</span></li>
+        <li><span class="t-zh"><strong>精确行范围钉选</strong>：点击起始行号后按住 <code>Shift</code> 点击结束行号，再点击 <code>Pin Lx-Ly</code> 即可把选中片段精确附加到下一条对话中。</span><span class="t-en"><strong>Line-Range Pinning</strong>: click a start line, Shift+click an end line, and choose Pin Lx-Ly to attach that exact slice to your prompt.</span></li>
+        <li><span class="t-zh"><strong>Git Diff 与沙箱预览</strong>：切换到 <code>Git Diff</code> 可按文件筛选本地未提交改动（含 <code>View</code> 与 <code>Pin</code> 快捷按钮）；切换到 <code>Preview</code> 可在隔离 <code>&lt;iframe sandbox=""&gt;</code> 中渲染 HTML/SVG。</span><span class="t-en"><strong>Git Diff &amp; Sandboxed Preview</strong>: inspect branch changes in Git Diff with per-file filtering, or render HTML/SVG safely inside Preview.</span></li>
+      </ul>
+
+      <h2><span class="t-zh">4. Durable Plans、Tasks 与团队协作操作</span><span class="t-en">4. Durable Plans, Tasks &amp; Collaboration</span></h2>
+      <div class="info-grid">
+        <div class="info-card">
+          <h3><span class="t-zh">Plan 审核与 Trace Fork</span><span class="t-en">Plan Review &amp; Trace Fork</span></h3>
+          <p><span class="t-zh">使用 <code>plan:</code> 前缀或 <code>Plan: Always</code> 生成版本化计划卡片，支持 <code>Approve</code>、<code>Request revision</code>（带反馈生成新版本）与 <code>Reject</code>。在 <code>Tasks</code> 面板点击 <code>Inspect Trace</code> 可按时间线回放并在任意安全检查点点击 <code>Fork from here</code>。</span><span class="t-en">Prefix prompts with plan: or switch to Plan: Always to review DAG steps before execution. Expand Tasks to inspect Traces and fork from safe checkpoints.</span></p>
+        </div>
+        <div class="info-card">
+          <h3><span class="t-zh">子 Agent 与 Team Diff 审阅</span><span class="t-en">Sub-Agents &amp; Team Diff Review</span></h3>
+          <p><span class="t-zh">在 <code>Agents &amp; teams</code> 面板创建只读 <code>Reader</code> 或隔离分支 <code>Writer</code>（或 2–6 人团队任务板）。Writer 完成后必须点击 <code>Review changes</code> 核对统一补丁与基线 <code>digest</code>，勾选确认后才会应用到主工作区。</span><span class="t-en">Launch Reader/Writer sub-agents or 2–6 member teams. Writer worktrees never mutate the main workspace until you inspect the patch and confirm acceptance.</span></p>
+        </div>
+      </div>
+
+      <h2><span class="t-zh">5. 9 栏设置中心与自动化配置</span><span class="t-en">5. 9-Tab Settings &amp; Automations</span></h2>
+      <p><span class="t-zh">新版设置中心采用桌面端双栏分组导航，涵盖三大分组共 9 个工作台配置页：</span><span class="t-en">The Settings modal uses a categorized two-column navigation rail organized into three functional groups:</span></p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th><span class="t-zh">分组 / 入口</span><span class="t-en">Group / Entry</span></th><th><span class="t-zh">标签页</span><span class="t-en">Tab</span></th><th><span class="t-zh">操作说明</span><span class="t-en">What You Can Do</span></th></tr></thead>
+          <tbody>
+            <tr><td>Workspace &amp; AI</td><td><code>Models</code> · <code>Instructions</code></td><td><span class="t-zh">配置默认模型与 Fallback 降级链；编辑 L0 系统指令、管理 30 个 <code>/slash</code> 模板并只读查看 <code>AGENTS.md</code>/<code>CLAUDE.md</code></span><span class="t-en">Set default/fallback models, edit L0 custom instructions, manage 30 /slash templates, and inspect AGENTS.md/CLAUDE.md</span></td></tr>
+            <tr><td>Workspace &amp; AI</td><td><code>Tools &amp; MCP</code> · <code>Memory &amp; RAG</code></td><td><span class="t-zh">启停 MCP 与 Skills、检查沙箱状态；增删置顶记忆、一键提炼对话、上传文档与增量同步工作区 Hybrid RAG</span><span class="t-en">Toggle MCP/Skills, check sandbox readiness, manage pinned memories, upload rich docs, and sync workspace RAG</span></td></tr>
+            <tr><td>Governance &amp; Keys</td><td><code>Secrets</code> · <code>Permissions</code> · <code>Audit Log</code></td><td><span class="t-zh">加密保存/测试模型凭据（需 5 分钟近期认证）、配置 <code>allow/ask/deny</code> 规则、筛选工具执行审计日志</span><span class="t-en">Store encrypted API keys (5-min recent auth), define allow/ask/deny rules, and filter redacted audit logs</span></td></tr>
+            <tr><td>Usage &amp; Account</td><td><code>Usage</code> · <code>Deletion</code></td><td><span class="t-zh">监控当日 Token 配额、Cache 命中率与分模型费用；发起账号计划删除或在 <code>pending_purge</code> 宽限期内恢复</span><span class="t-en">Monitor daily token quotas, cache hit rates, and per-model cost; schedule deletion or recover during grace period</span></td></tr>
+            <tr><td>Sidebar Dock</td><td><code>Automations</code> · <code>Manual</code></td><td><span class="t-zh">配置 Cron/一次性定时任务、HMAC Webhook（创建/轮换展示一次密钥）与 Slack/Discord/飞书/企微通知渠道；随时打开内置操作手册</span><span class="t-en">Configure Cron/one-off triggers, HMAC webhooks, and Slack/Discord/Feishu/WeCom alerts, or open the in-app Manual</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2><span class="t-zh">6. 常用快捷操作速查</span><span class="t-en">6. Shortcuts &amp; Quick Tips</span></h2>
+      <pre><code>Enter              — 发送消息 / Send message
+Shift + Enter      — 插入换行 / Insert newline
+@                  — 打开文件 / 知识库 / Skill 上下文菜单 / Open @ context picker
+/                  — 打开 /plan 与自定义 Prompt 模板菜单 / Open / command picker
+plan: &lt;目标&gt;       — 显式触发 Durable Plan 计划生成 / Force structured DAG plan
+Shift + Click 行号 — 在右侧文件抽屉选中多行范围并 Pin / Select line range to pin</code></pre>
+
+      <div class="callout callout-teal">
+        <div class="callout-title"><span class="t-zh">更多参考资料</span><span class="t-en">Further Reading</span></div>
+        <p style="margin:0"><span class="t-zh">完整中文 Markdown 手册见仓库内 <code>docs/user-manual.md</code>；API 路径与权限边界见 <a href="api-reference.html">API 接口全览</a> 与 <a href="security-sandbox.html">安全治理与沙箱</a>。</span><span class="t-en">See docs/user-manual.md in the repository for the full Markdown manual, or continue to <a href="api-reference.html">API Reference</a> and <a href="security-sandbox.html">Security &amp; Sandbox</a>.</span></p>
+      </div>
+
+      <nav class="pager" aria-label="Page pagination"><a href="web-console.html" class="pager-link prev"><span class="pager-dir"><span class="t-zh">← 上一页</span><span class="t-en">← Previous</span></span><span class="pager-label"><span class="t-zh">Web 工作台与交互</span><span class="t-en">Web Console</span></span></a><a href="security-sandbox.html" class="pager-link next"><span class="pager-dir"><span class="t-zh">下一页 →</span><span class="t-en">Next →</span></span><span class="pager-label"><span class="t-zh">安全治理与沙箱</span><span class="t-en">Security & Sandbox</span></span></a></nav>
+    </main>
+  </div>
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div><span class="t-zh">MultiClaw · Apache License 2.0 · 单机多租户 AI Agent 运行时（开发基线 v0.1.0）</span><span class="t-en">MultiClaw · Apache License 2.0 · Standalone Multi-Tenant AI Agent Runtime (dev baseline v0.1.0)</span></div>
+      <div class="footer-links">
+        <a href="quickstart.html"><span class="t-zh">快速开始</span><span class="t-en">Quickstart</span></a>
+        <a href="user-manual.html"><span class="t-zh">操作手册</span><span class="t-en">User Manual</span></a>
+        <a href="api-reference.html"><span class="t-zh">API 全览</span><span class="t-en">API Reference</span></a>
+        <a href="testing-evals.html"><span class="t-zh">测试与 Eval</span><span class="t-en">Testing & Evals</span></a>
+        <a href="https://github.com/jackgogo360/MultiClaw" target="_blank" rel="noopener noreferrer"><span class="t-zh">GitHub 仓库</span><span class="t-en">Repository</span></a>
+      </div>
+    </div>
+  </footer>
+  <div id="image-lightbox" class="lightbox" hidden>
+    <button type="button" id="lightbox-close" class="lightbox-close"><span class="t-zh">关闭 (Esc)</span><span class="t-en">Close (Esc)</span></button>
+    <img id="lightbox-image" alt="" />
+  </div>
+  <script src="assets/js/site.js"></script>
+</body>
+</html>

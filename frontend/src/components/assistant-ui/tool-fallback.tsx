@@ -62,11 +62,6 @@ function summarizePayload(value: unknown): string | null {
  * `MessagePrimitive.Parts`. Renders the approval UI when a tool
  * call has `status.type === "requires-action"`, otherwise passes
  * through for default rendering.
- *
- * Usage:
- *   <MessagePrimitive.Parts
- *     components={{ tools: { Override: ToolFallback } }}
- *   />
  */
 export function ToolFallback(props: Record<string, unknown>) {
   const status = props.status as { type?: string; reason?: string } | undefined;
@@ -129,22 +124,26 @@ export function ToolFallback(props: Record<string, unknown>) {
   }
 
   return (
-    <div className="my-1 rounded-lg border border-border/50 bg-elevated/50 px-3 py-2 text-xs">
-      <div className="flex items-center gap-3">
-        <span className="inline-flex h-2 w-2 shrink-0 rounded-full bg-accent/80" />
-        <span className="font-mono text-foreground/90">
+    <div className="my-1.5 rounded-lg border border-border bg-surface/85 px-3 py-2 text-xs">
+      <div className="flex items-center gap-2.5">
+        <span
+          className={`inline-flex h-2 w-2 shrink-0 rounded-full ${
+            isError ? "bg-danger" : statusLabel === "Running" ? "bg-accent animate-pulse" : "bg-success"
+          }`}
+        />
+        <span className="font-mono font-medium text-foreground">
           {props.toolName as string}
         </span>
-        <span className="truncate text-muted-foreground">
+        <span className="truncate font-mono text-[11px] text-muted-foreground">
           {summarizeArgs(args)}
         </span>
-        <span className="ml-auto shrink-0 text-[10px] uppercase tracking-wide text-muted-foreground/80">
+        <span className="ml-auto shrink-0 rounded border border-border bg-input px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
           {statusLabel}
         </span>
       </div>
       {resultSummary ? (
         <pre
-          className={`mt-2 whitespace-pre-wrap break-words border-t border-border/40 pt-2 font-mono text-[11px] ${
+          className={`mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words border-t border-border/60 pt-2 font-mono text-[11px] ${
             isError ? "text-danger" : "text-muted-foreground"
           }`}
         >
