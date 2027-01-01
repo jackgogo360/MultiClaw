@@ -640,9 +640,7 @@ def test_create_transport_builds_sandboxed_stdio_launch_spec_with_controlled_gra
     environment = backend.build_calls[-1]["environment"]
     assert environment.env["VISIBLE_FLAG"] == "1"
     assert environment.env["API_TOKEN"] == "secret-token"
-    # On merged-/usr hosts /bin is /usr/bin and the duplicate entry is dropped.
-    base_path = "/usr/bin" if Path("/bin").resolve() == Path("/usr/bin").resolve() else "/usr/bin:/bin"
-    assert environment.env["PATH"] == f"{base_path}:{grant_bin.resolve()}"
+    assert environment.env["PATH"] == f"/usr/bin:/bin:{grant_bin.resolve()}"
 
 
 def test_create_transport_rejects_implicit_secret_or_ungranted_executable(

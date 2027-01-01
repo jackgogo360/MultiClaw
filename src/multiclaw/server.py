@@ -697,11 +697,13 @@ async def lifespan(app: FastAPI):
         from multiclaw.automations.channels import NotificationDispatcher
         from multiclaw.automations.worker import TriggerSchedulerWorker
 
+        from multiclaw.config.settings import MobileSettings
         from multiclaw.mobile.push import MobilePushService, RunPushNotifier
 
+        mobile_settings = getattr(runtime_factory.settings, "mobile", None) or MobileSettings()
         mobile_push = MobilePushService(
             database=runtime_factory.database,
-            settings=runtime_factory.settings.mobile,
+            settings=mobile_settings,
             keyring=app.state.secret_keyring,
         )
         app.state.mobile_push = mobile_push

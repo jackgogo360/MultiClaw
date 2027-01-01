@@ -29,6 +29,36 @@ PLAN_TABLES = {
     "agent_plan_decisions",
 }
 
+MOBILE_TABLES = {
+    "mobile_push_devices",
+    "mobile_sessions",
+}
+
+EVOLUTION_TABLES = {
+    "evolution_traces",
+    "evolution_proposals",
+    "evolution_verifications",
+    "evolution_artifacts",
+    "evolution_experiences",
+    "evolution_eval_anchors",
+    "evolution_run_links",
+}
+
+IM_TABLES = {
+    "im_gateways",
+    "im_pairing_codes",
+    "im_bindings",
+    "im_inbound_events",
+    "im_short_approvals",
+}
+
+HEARTBEAT_TABLES = {
+    "heartbeat_configs",
+    "heartbeat_watches",
+    "heartbeat_alerts",
+    "heartbeat_usage_daily",
+}
+
 
 def _parse_mysql_version(version: str) -> tuple[int, int, int]:
     numeric = version.split("-", 1)[0]
@@ -176,7 +206,7 @@ async def test_mysql_baseline_schema_contract(isolated_mysql_database_url):
                 )
             )
 
-        assert revision == "20261221_0007"
+        assert revision == "20261231_0012"
         assert table_names - {"alembic_version"} == {
             "agent_jobs",
             "agent_runs",
@@ -204,9 +234,13 @@ async def test_mysql_baseline_schema_contract(isolated_mysql_database_url):
             "verification_codes",
             "webhook_triggers",
             "workspaces",
-        } | PLAN_TABLES
+        } | PLAN_TABLES | MOBILE_TABLES | EVOLUTION_TABLES | IM_TABLES | HEARTBEAT_TABLES
         assert "alembic_version" in table_names
         assert PLAN_TABLES <= table_names
+        assert MOBILE_TABLES <= table_names
+        assert EVOLUTION_TABLES <= table_names
+        assert IM_TABLES <= table_names
+        assert HEARTBEAT_TABLES <= table_names
         assert {column["name"] for column in agent_run_columns} >= {
             "plan_id",
             "initial_plan_version",
