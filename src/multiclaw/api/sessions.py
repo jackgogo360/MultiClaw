@@ -141,6 +141,14 @@ async def delete_session(
         await uow.sessions.delete(session_id)
     if collaboration is not None:
         collaboration.release_deleted_session(session_context)
+    computer_sessions = getattr(request.app.state, "computer_sessions", None)
+    if computer_sessions is not None:
+        await computer_sessions.stop_session(
+            context.tenant_id,
+            context.workspace_id,
+            session_id,
+            purge=True,
+        )
     return {"ok": True}
 
 

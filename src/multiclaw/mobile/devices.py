@@ -24,7 +24,7 @@ from multiclaw.storage.uow import AuthUnitOfWork
 
 router = APIRouter(prefix="/mobile/devices")
 
-PushEvent = Literal["awaiting_user", "completed", "failed"]
+PushEvent = Literal["awaiting_user", "completed", "failed", "proactive_brief", "proactive_alert"]
 
 
 def _dedupe_events(value: list[str] | None) -> list[str] | None:

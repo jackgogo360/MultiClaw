@@ -428,15 +428,26 @@ class InferenceRouter:
             finally:
                 await self._release(budget, reservation)
 
+        computer_cfg = getattr(getattr(self._settings, "tools", None), "computer_use", None)
+        max_live_images = int(getattr(computer_cfg, "max_live_screenshots_in_context", 3))
+        vision_tokens_per_image = int(getattr(computer_cfg, "vision_tokens_per_image", 1400))
+
         compactor = ContextCompactor(
             self._settings.memory.context_window_limit,
             self._settings.memory.context_response_reserve_tokens,
-            workspace_root=workspace_root, summarizer=summarize,
+            workspace_root=workspace_root,
+            summarizer=summarize,
+            max_live_images=max_live_images,
+            vision_tokens_per_image=vision_tokens_per_image,
         )
         prepared = await compactor.prepare(messages, tools=tools)
         # Keep summaries and steering in the caller's live task history.
         messages[:] = prepared
-        estimate = estimate_request_tokens(prepared, tools)
+        estimate = estimate_request_tokens(
+            prepared,
+            tools,
+            vision_tokens_per_image=vision_tokens_per_image,
+        )
         if budget is not None:
             budget.check()
             if budget.total_tokens + estimate >= self._settings.runtime.max_run_tokens:
@@ -477,6 +488,25 @@ class InferenceRouter:
             self._reserved_tokens += reserve
             return reserve
 
+    def _vision_enabled_for_model(self, model: str) -> bool:
+        has_cap = getattr(self._router, "has_capability", None)
+        if callable(has_cap):
+            from multiclaw.llm.router import CapabilityTag
+
+            try:
+                return bool(has_cap(model, CapabilityTag.VISION))
+            except Exception:
+                return False
+        return True
+
+    def _effective_workspace_root(self) -> Path | None:
+        if self._workspace_root is not None:
+            return self._workspace_root
+        budget = current_inference_budget()
+        if budget is not None and budget.workspace_root is not None:
+            return Path(budget.workspace_root)
+        return None
+
     async def _release(self, budget, reservation):
         if budget is None:
             return
@@ -496,6 +526,8 @@ class InferenceRouter:
         return kwargs
 
     async def completion(self, model, messages, tools=None, **kwargs):
+        from multiclaw.llm.multimodal import vision_request_context
+
         prepared, estimate, budget = await self._prepare(messages, tools)
         child_budget = _SUBAGENT_BUDGET.get()
         if child_budget is not None:
@@ -506,8 +538,17 @@ class InferenceRouter:
                 requested if requested is not None else child_remaining,
             )
         reservation = await self._reserve(budget, estimate)
+        computer_cfg = getattr(getattr(self._settings, "tools", None), "computer_use", None)
+        max_live_images = int(getattr(computer_cfg, "max_live_screenshots_in_context", 3))
+        vision_enabled = self._vision_enabled_for_model(model)
+        workspace_root = self._effective_workspace_root()
         try:
-            response = await self._router.completion(model=model, messages=prepared, tools=tools, **self._output_limit(estimate, reservation, kwargs))
+            with vision_request_context(
+                workspace_root=workspace_root,
+                max_live_images=max_live_images,
+                vision_enabled=vision_enabled,
+            ):
+                response = await self._router.completion(model=model, messages=prepared, tools=tools, **self._output_limit(estimate, reservation, kwargs))
             output = response.content + getattr(response, "reasoning_content", "") + json.dumps([call.model_dump() if hasattr(call, "model_dump") else call for call in getattr(response, "tool_calls", [])])
             if budget is not None:
                 await budget.record(
@@ -524,24 +565,35 @@ class InferenceRouter:
             await self._release(budget, reservation)
 
     async def stream_completion(self, model, messages, tools=None, **kwargs):
+        from multiclaw.llm.multimodal import vision_request_context
+
         prepared, estimate, budget = await self._prepare(messages, tools)
         reservation = await self._reserve(budget, estimate)
         usage, cache_usage, output = {}, {}, ""
+        computer_cfg = getattr(getattr(self._settings, "tools", None), "computer_use", None)
+        max_live_images = int(getattr(computer_cfg, "max_live_screenshots_in_context", 3))
+        vision_enabled = self._vision_enabled_for_model(model)
+        workspace_root = self._effective_workspace_root()
         try:
-            async for event in self._router.stream_completion(model=model, messages=prepared, tools=tools, **self._output_limit(estimate, reservation, kwargs)):
-                if event["type"] == "usage":
-                    usage = event.get("usage", {})
-                    if isinstance(event.get("cache_usage"), dict):
-                        cache_usage = event["cache_usage"]
-                elif event["type"] in {"token", "reasoning"}:
-                    output += event.get("content", "")
-                elif event["type"] == "tool_calls":
-                    output += json.dumps(event.get("calls", []), ensure_ascii=False)
-                if budget is not None:
-                    budget.check()
-                    if budget.total_tokens + budget.reserved_tokens - reservation + estimate + estimate_tokens(output) >= self._settings.runtime.max_run_tokens:
-                        raise RunBudgetExceeded("Run inference budget exceeded")
-                yield event
+            with vision_request_context(
+                workspace_root=workspace_root,
+                max_live_images=max_live_images,
+                vision_enabled=vision_enabled,
+            ):
+                async for event in self._router.stream_completion(model=model, messages=prepared, tools=tools, **self._output_limit(estimate, reservation, kwargs)):
+                    if event["type"] == "usage":
+                        usage = event.get("usage", {})
+                        if isinstance(event.get("cache_usage"), dict):
+                            cache_usage = event["cache_usage"]
+                    elif event["type"] in {"token", "reasoning"}:
+                        output += event.get("content", "")
+                    elif event["type"] == "tool_calls":
+                        output += json.dumps(event.get("calls", []), ensure_ascii=False)
+                    if budget is not None:
+                        budget.check()
+                        if budget.total_tokens + budget.reserved_tokens - reservation + estimate + estimate_tokens(output) >= self._settings.runtime.max_run_tokens:
+                            raise RunBudgetExceeded("Run inference budget exceeded")
+                    yield event
         finally:
             try:
                 if budget is not None:

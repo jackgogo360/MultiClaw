@@ -36,6 +36,10 @@ def _is_superseded(entry: MemoryEntry) -> bool:
     return bool(entry.metadata.get("superseded_by"))
 
 
+def _is_resolved(entry: MemoryEntry) -> bool:
+    return entry.metadata.get("resolved") is True
+
+
 def _memory_priority_tuple(entry: MemoryEntry) -> tuple[int, int]:
     pinned = 1 if entry.metadata.get("pinned") is True else 0
     raw_hits = entry.metadata.get("hit_count", 0)
@@ -106,6 +110,7 @@ class MemoryRepository:
             for index, row in enumerate(rows)
             if (entry_type != "chat_message" or row.session_id == self._context.session_id)
             and not _is_superseded(row)
+            and not _is_resolved(row)
         ]
         ranked.sort(
             key=lambda item: (
@@ -341,6 +346,7 @@ class MemoryRepository:
         limit: int = 100,
         *,
         include_superseded: bool = False,
+        include_resolved: bool = True,
     ) -> list[MemoryEntry]:
         filters = [
             memory_entries.c.tenant_id == self._context.tenant_id,
@@ -372,6 +378,8 @@ class MemoryRepository:
         rows = [MemoryEntry.from_row(row) for row in result.mappings().all()]
         if not include_superseded:
             rows = [item for item in rows if not _is_superseded(item)]
+        if not include_resolved:
+            rows = [item for item in rows if not _is_resolved(item)]
         return rows
 
     async def record_recalls(
@@ -391,7 +399,7 @@ class MemoryRepository:
             )
         for entry_id in unique_ids:
             existing = await self._get_row(entry_id, None, for_update=False)
-            if existing is None or _is_superseded(existing):
+            if existing is None or _is_superseded(existing) or _is_resolved(existing):
                 continue
             meta = dict(existing.metadata)
             try:

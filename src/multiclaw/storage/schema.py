@@ -1455,6 +1455,15 @@ __all__ = [
     "chat_sessions",
     "deletion_jobs",
     "execution_checkpoints",
+    "heartbeat_alerts",
+    "heartbeat_configs",
+    "heartbeat_usage_daily",
+    "heartbeat_watches",
+    "im_bindings",
+    "im_gateways",
+    "im_inbound_events",
+    "im_pairing_codes",
+    "im_short_approvals",
     "knowledge_chunks",
     "knowledge_collections",
     "knowledge_documents",
@@ -1478,3 +1487,9 @@ globals().update(_define_collaboration_tables(metadata, UUID_CHAR, PAYLOAD_TEXT)
 from multiclaw.evolution.schema import define_tables as _define_evolution_tables
 
 globals().update(_define_evolution_tables(metadata, UUID_CHAR, PAYLOAD_TEXT))
+from multiclaw.im.schema import define_tables as _define_im_tables
+
+globals().update(_define_im_tables(metadata, UUID_CHAR, PAYLOAD_TEXT))
+from multiclaw.heartbeat.schema import define_tables as _define_heartbeat_tables
+
+globals().update(_define_heartbeat_tables(metadata, UUID_CHAR, PAYLOAD_TEXT))

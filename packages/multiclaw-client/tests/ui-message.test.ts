@@ -63,6 +63,34 @@ describe("applyChunk", () => {
     expect(message.errorText).toBe("boom");
   });
 
+  it("captures data-computer-frame into effects", () => {
+    const frame = {
+      schema_version: 1,
+      tenant_id: "t",
+      workspace_id: "w",
+      session_id: "s",
+      run_id: "r",
+      computer_session_id: "cu-1",
+      mode: "browser",
+      status: "running",
+      url: "https://example.com",
+      title: "Example",
+      sha256: "abc",
+      width: 1280,
+      height: 800,
+      screenshot_url: "/api/computer/sessions/s/screenshot",
+      action_count: 1,
+      last_action: "browser_open",
+      updated_at: 123,
+    };
+    const res = applyChunk(createAssistantMessage("a"), {
+      type: "data-computer-frame",
+      data: frame,
+      transient: true,
+    });
+    expect(res.effects.computerFrame).toEqual(frame);
+  });
+
   it("returns the same object for no-op chunks", () => {
     const message = createAssistantMessage("a");
     expect(applyChunk(message, { type: "start-step" }).message).toBe(message);

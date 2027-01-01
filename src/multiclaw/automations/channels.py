@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 CHANNEL_TYPES = frozenset({"slack", "discord", "feishu", "wecom", "webhook"})
-CHANNEL_EVENTS = frozenset({"completed", "failed", "awaiting_user"})
+CHANNEL_EVENTS = frozenset({"completed", "failed", "awaiting_user", "proactive_brief", "proactive_alert"})
 
 
 @dataclass(frozen=True, slots=True)

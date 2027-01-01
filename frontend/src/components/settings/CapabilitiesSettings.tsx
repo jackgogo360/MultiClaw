@@ -180,6 +180,46 @@ export function CapabilitiesSettings() {
         </div>
       )}
 
+      {capabilities?.computer_use && (
+        <div className="secret-entry space-y-2">
+          <h3 className="text-sm font-medium text-foreground">Computer Use Sandbox</h3>
+          <div className="text-xs text-muted-foreground">
+            Status:{" "}
+            <span className={capabilities.computer_use.enabled ? "text-success" : "text-muted-foreground"}>
+              {capabilities.computer_use.enabled ? "Enabled" : "Disabled"}
+            </span>{" "}
+            · Mode: <span className="text-foreground">{capabilities.computer_use.mode}</span> ·
+            Browser:{" "}
+            <span className={capabilities.computer_use.browser_ready ? "text-success" : "text-muted-foreground"}>
+              {capabilities.computer_use.browser_ready ? "Ready" : "Unavailable"}
+            </span>{" "}
+            · Desktop:{" "}
+            <span className={capabilities.computer_use.desktop_ready ? "text-success" : "text-muted-foreground"}>
+              {capabilities.computer_use.desktop_enabled
+                ? capabilities.computer_use.desktop_ready
+                  ? "Ready"
+                  : "Unavailable"
+                : "Disabled"}
+            </span>{" "}
+            · SSRF Guard:{" "}
+            <span className={capabilities.computer_use.ssrf_probe_ok ? "text-success" : "text-danger"}>
+              {capabilities.computer_use.ssrf_probe_ok ? "Verified" : "Failed"}
+            </span>
+          </div>
+          {capabilities.computer_use.vision_models.length > 0 && (
+            <p className="text-xs text-muted-foreground">
+              Vision models:{" "}
+              <span className="text-foreground">
+                {capabilities.computer_use.vision_models.join(", ")}
+              </span>
+            </p>
+          )}
+          {capabilities.computer_use.reason && (
+            <p className="text-xs text-muted-foreground">{capabilities.computer_use.reason}</p>
+          )}
+        </div>
+      )}
+
       <div className="flex justify-end">
         <button
           type="button"

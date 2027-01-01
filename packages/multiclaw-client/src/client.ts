@@ -21,6 +21,13 @@ import type {
   WorkspaceDiffResponse,
   WorkspaceFileContent,
   WorkspaceFileEntry,
+  ComputerSessionStatus,
+  HeartbeatAlert,
+  HeartbeatAlertStatus,
+  HeartbeatConfigResponse,
+  HeartbeatRunResult,
+  HeartbeatWatch,
+  HeartbeatWatchType,
 } from "./types";
 
 export interface ClientOptions {
@@ -170,6 +177,63 @@ export function createClient(options: ClientOptions) {
     account: {
       requestDeletion: () => json<AccountDeletionRequest>("/account/deletion", { method: "POST" }),
       deletionStatus: () => json<AccountDeletionStatus>("/account/deletion"),
+    },
+    computer: {
+      status: (sessionId: string) =>
+        json<ComputerSessionStatus>(`/computer/sessions/${enc(sessionId)}/status`),
+      stop: (sessionId: string) =>
+        json<{ ok: boolean; session: ComputerSessionStatus }>(
+          `/computer/sessions/${enc(sessionId)}/stop`,
+          { method: "POST" },
+        ),
+      screenshotUrl: (sessionId: string, sha256?: string) =>
+        `${options.baseUrl.replace(/\/$/, "")}/computer/sessions/${enc(sessionId)}/screenshot${
+          sha256 ? `?sha256=${enc(sha256.slice(0, 12))}` : ""
+        }`,
+    },
+    heartbeat: {
+      getConfig: () => json<HeartbeatConfigResponse>("/heartbeat/config"),
+      updateConfig: (body: Record<string, unknown>) =>
+        json<HeartbeatConfigResponse>("/heartbeat/config", { method: "PUT", body }),
+      listWatches: () => json<{ watches: HeartbeatWatch[] }>("/heartbeat/watches"),
+      createWatch: (body: {
+        name: string;
+        watch_type: HeartbeatWatchType;
+        target: string;
+        criteria?: string;
+        interval_minutes?: number;
+        enabled?: boolean;
+      }) => json<HeartbeatWatch>("/heartbeat/watches", { method: "POST", body }),
+      updateWatch: (watchId: string, body: Record<string, unknown>) =>
+        json<HeartbeatWatch>(`/heartbeat/watches/${enc(watchId)}`, { method: "PATCH", body }),
+      deleteWatch: (watchId: string) =>
+        json<{ deleted: boolean; watch_id: string }>(`/heartbeat/watches/${enc(watchId)}`, {
+          method: "DELETE",
+        }),
+      listAlerts: (status?: HeartbeatAlertStatus, limit = 50) => {
+        const qs = new URLSearchParams({ limit: String(limit) });
+        if (status) qs.set("status", status);
+        return json<{ alerts: HeartbeatAlert[]; unread_count: number }>(
+          `/heartbeat/alerts?${qs.toString()}`,
+        );
+      },
+      getAlert: (alertId: string) => json<HeartbeatAlert>(`/heartbeat/alerts/${enc(alertId)}`),
+      actOnAlert: (alertId: string, body: { session_id?: string | null; execute?: boolean } = {}) =>
+        json<{
+          alert: HeartbeatAlert;
+          session_id: string;
+          suggested_prompt: string;
+          run_started: boolean;
+        }>(`/heartbeat/alerts/${enc(alertId)}/act`, { method: "POST", body }),
+      dismissAlert: (alertId: string, body: { mute_watch?: boolean } = {}) =>
+        json<{
+          alert: HeartbeatAlert;
+          resolved_memory_ids: string[];
+          muted_watch_id: string | null;
+          unread_count: number;
+        }>(`/heartbeat/alerts/${enc(alertId)}/dismiss`, { method: "POST", body }),
+      runNow: (body: { dry_run?: boolean; force_check?: boolean } = { force_check: true }) =>
+        json<HeartbeatRunResult>("/heartbeat/run", { method: "POST", body }),
     },
     chat: (body: object, signal?: AbortSignal) => send("/chat", { method: "POST", body, signal }),
   };

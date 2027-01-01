@@ -567,10 +567,61 @@ export interface SandboxCapability {
   reason: string;
 }
 
+export interface ComputerFrameData {
+  schema_version: 1;
+  tenant_id: string;
+  workspace_id: string;
+  session_id: string;
+  run_id: string | null;
+  computer_session_id: string;
+  mode: "browser" | "desktop";
+  status: "starting" | "running" | "stopped" | "error";
+  url: string;
+  title: string;
+  sha256: string;
+  width: number;
+  height: number;
+  screenshot_url: string;
+  action_count: number;
+  last_action: string;
+  updated_at: number;
+}
+
+export interface ComputerSessionStatus {
+  computer_session_id: string;
+  session_id: string;
+  mode: "browser" | "desktop";
+  status: "starting" | "running" | "stopped" | "error";
+  url: string;
+  title: string;
+  action_count: number;
+  max_actions_per_run: number;
+  width: number;
+  height: number;
+  last_sha256: string;
+  screenshot_url: string;
+  last_action: string;
+  updated_at: number;
+  error_detail: string | null;
+}
+
+export interface ComputerUseCapability {
+  enabled: boolean;
+  mode: "browser" | "desktop";
+  browser_ready: boolean;
+  desktop_enabled: boolean;
+  desktop_ready: boolean;
+  ssrf_probe_ok: boolean;
+  reason: string;
+  vision_models: string[];
+}
+
 export interface RuntimeCapabilities {
   skills: SkillCapability[];
   mcp_servers: McpServerCapability[];
   sandbox: SandboxCapability | null;
+  computer_use?: ComputerUseCapability | null;
+  heartbeat?: { enabled: boolean; poll_interval_seconds: number } | null;
 }
 
 export interface ModelUsageStats {
@@ -975,7 +1026,12 @@ export interface WebhookTrigger {
 }
 
 export type ChannelType = "slack" | "discord" | "feishu" | "wecom" | "webhook";
-export type ChannelEventType = "completed" | "failed" | "awaiting_user";
+export type ChannelEventType =
+  | "completed"
+  | "failed"
+  | "awaiting_user"
+  | "proactive_brief"
+  | "proactive_alert";
 
 export interface NotificationChannel {
   channel_id: string;
@@ -1094,4 +1150,289 @@ export const channelApi = {
         body: JSON.stringify({}),
       }
     ),
+};
+
+
+export type IMPlatform = "feishu" | "wecom" | "slack";
+export type IMTransportMode = "long_conn" | "webhook";
+export type IMGatewayStatus = "disconnected" | "connecting" | "connected" | "error";
+
+export interface IMGateway {
+  gateway_id: string;
+  platform: IMPlatform;
+  transport_mode: IMTransportMode;
+  name: string;
+  enabled: boolean;
+  allow_group_mentions: boolean;
+  config: Record<string, unknown>;
+  credential_preview: string;
+  status: IMGatewayStatus;
+  last_error_code: string | null;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface IMGatewaysListResponse {
+  enabled: boolean;
+  allowed_platforms: IMPlatform[];
+  gateways: IMGateway[];
+}
+
+export interface IMGatewayTestResult {
+  ok: boolean;
+  preview: string;
+  error_code: string | null;
+  detail: string | null;
+}
+
+export interface IMPairingCodeResponse {
+  pairing_id: string;
+  gateway_id: string;
+  code: string;
+  expires_at: number;
+}
+
+export interface IMBinding {
+  binding_id: string;
+  gateway_id: string;
+  platform: IMPlatform;
+  external_user_id: string;
+  external_chat_id: string;
+  chat_scope: "dm" | "group";
+  active_session_id: string | null;
+  status: "active" | "revoked";
+  created_at: number;
+  updated_at: number;
+}
+
+export const imApi = {
+  listGateways: () => request<IMGatewaysListResponse>("/im/gateways"),
+  createGateway: (body: {
+    platform: IMPlatform;
+    transport_mode?: IMTransportMode;
+    name: string;
+    enabled?: boolean;
+    allow_group_mentions?: boolean;
+    config?: Record<string, unknown>;
+    credentials: Record<string, string>;
+  }) =>
+    request<IMGateway>("/im/gateways", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  updateGateway: (
+    gatewayId: string,
+    body: {
+      transport_mode?: IMTransportMode;
+      name?: string;
+      enabled?: boolean;
+      allow_group_mentions?: boolean;
+      config?: Record<string, unknown>;
+      credentials?: Record<string, string>;
+    }
+  ) =>
+    request<IMGateway>(`/im/gateways/${encodeURIComponent(gatewayId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  deleteGateway: (gatewayId: string) =>
+    request<{ ok: boolean }>(`/im/gateways/${encodeURIComponent(gatewayId)}`, {
+      method: "DELETE",
+    }),
+  testGateway: (gatewayId: string) =>
+    request<IMGatewayTestResult>(`/im/gateways/${encodeURIComponent(gatewayId)}/test`, {
+      method: "POST",
+    }),
+  issuePairingCode: (gatewayId: string) =>
+    request<IMPairingCodeResponse>(
+      `/im/gateways/${encodeURIComponent(gatewayId)}/pairing-code`,
+      { method: "POST" }
+    ),
+  listBindings: (gatewayId?: string, includeRevoked = false) => {
+    const qs = new URLSearchParams();
+    if (gatewayId) qs.set("gateway_id", gatewayId);
+    if (includeRevoked) qs.set("include_revoked", "true");
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return request<IMBinding[]>(`/im/bindings${suffix}`);
+  },
+  revokeBinding: (bindingId: string) =>
+    request<{ ok: boolean }>(`/im/bindings/${encodeURIComponent(bindingId)}`, {
+      method: "DELETE",
+    }),
+};
+
+export const computerApi = {
+  status: (sessionId: string) =>
+    request<ComputerSessionStatus>(
+      `/computer/sessions/${encodeURIComponent(sessionId)}/status`
+    ),
+  stop: (sessionId: string) =>
+    request<{ ok: boolean; session: ComputerSessionStatus }>(
+      `/computer/sessions/${encodeURIComponent(sessionId)}/stop`,
+      { method: "POST" }
+    ),
+  screenshotUrl: (sessionId: string, sha256?: string) =>
+    `${API_BASE}/computer/sessions/${encodeURIComponent(sessionId)}/screenshot${
+      sha256 ? `?sha256=${encodeURIComponent(sha256.slice(0, 12))}` : ""
+    }`,
+};
+
+export type HeartbeatWatchType = "url" | "topic";
+export type HeartbeatAlertCategory =
+  | "morning_brief"
+  | "watch_update"
+  | "memory_reminder"
+  | "workspace_digest";
+export type HeartbeatAlertStatus = "unread" | "acted" | "dismissed";
+
+export interface HeartbeatConfig {
+  runtime_enabled: boolean;
+  min_watch_interval_minutes: number;
+  max_watches_per_tenant: number;
+  enabled: boolean;
+  interval_minutes: number;
+  morning_brief_enabled: boolean;
+  morning_brief_cron: string;
+  timezone: string;
+  quiet_hours_start: string | null;
+  quiet_hours_end: string | null;
+  max_notifications_per_day: number;
+  daily_token_budget: number;
+  next_check_at_ms: number | null;
+  last_checked_at_ms: number | null;
+  last_morning_brief_day: string | null;
+  updated_at: number;
+}
+
+export interface HeartbeatUsageDaily {
+  day_utc: string;
+  tokens_used: number;
+  notifications_sent: number;
+}
+
+export interface HeartbeatConfigResponse {
+  config: HeartbeatConfig;
+  usage: HeartbeatUsageDaily;
+  unread_count: number;
+}
+
+export interface HeartbeatWatch {
+  watch_id: string;
+  name: string;
+  watch_type: HeartbeatWatchType;
+  target: string;
+  criteria: string;
+  interval_minutes: number;
+  next_check_at_ms: number | null;
+  last_checked_at_ms: number | null;
+  last_content_hash: string | null;
+  enabled: boolean;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface HeartbeatAlert {
+  alert_id: string;
+  category: HeartbeatAlertCategory;
+  dedupe_key: string;
+  title: string;
+  summary: string;
+  evidence: Record<string, unknown>;
+  suggested_prompt: string;
+  session_id: string | null;
+  status: HeartbeatAlertStatus;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface HeartbeatRunResult {
+  status: string;
+  deltas_count: number;
+  morning_brief_due: boolean;
+  tokens_used: number;
+  alerts: HeartbeatAlert[];
+  error_detail: string | null;
+}
+
+export const heartbeatApi = {
+  getConfig: () => request<HeartbeatConfigResponse>("/heartbeat/config"),
+  updateConfig: (body: {
+    enabled?: boolean;
+    interval_minutes?: number;
+    morning_brief_enabled?: boolean;
+    morning_brief_cron?: string;
+    timezone?: string;
+    quiet_hours_start?: string | null;
+    quiet_hours_end?: string | null;
+    clear_quiet_hours?: boolean;
+    max_notifications_per_day?: number;
+    daily_token_budget?: number;
+  }) =>
+    request<HeartbeatConfigResponse>("/heartbeat/config", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  listWatches: () => request<{ watches: HeartbeatWatch[] }>("/heartbeat/watches"),
+  createWatch: (body: {
+    name: string;
+    watch_type: HeartbeatWatchType;
+    target: string;
+    criteria?: string;
+    interval_minutes?: number;
+    enabled?: boolean;
+  }) =>
+    request<HeartbeatWatch>("/heartbeat/watches", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  updateWatch: (
+    watchId: string,
+    body: {
+      name?: string;
+      criteria?: string;
+      interval_minutes?: number;
+      enabled?: boolean;
+    }
+  ) =>
+    request<HeartbeatWatch>(`/heartbeat/watches/${encodeURIComponent(watchId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  deleteWatch: (watchId: string) =>
+    request<{ deleted: boolean; watch_id: string }>(
+      `/heartbeat/watches/${encodeURIComponent(watchId)}`,
+      { method: "DELETE" }
+    ),
+  listAlerts: (status?: HeartbeatAlertStatus, limit = 50) => {
+    const qs = new URLSearchParams({ limit: String(limit) });
+    if (status) qs.set("status", status);
+    return request<{ alerts: HeartbeatAlert[]; unread_count: number }>(
+      `/heartbeat/alerts?${qs.toString()}`
+    );
+  },
+  actOnAlert: (alertId: string, body?: { session_id?: string | null; execute?: boolean }) =>
+    request<{
+      alert: HeartbeatAlert;
+      session_id: string;
+      suggested_prompt: string;
+      run_started: boolean;
+    }>(`/heartbeat/alerts/${encodeURIComponent(alertId)}/act`, {
+      method: "POST",
+      body: JSON.stringify(body ?? {}),
+    }),
+  dismissAlert: (alertId: string, body?: { mute_watch?: boolean }) =>
+    request<{
+      alert: HeartbeatAlert;
+      resolved_memory_ids: string[];
+      muted_watch_id: string | null;
+      unread_count: number;
+    }>(`/heartbeat/alerts/${encodeURIComponent(alertId)}/dismiss`, {
+      method: "POST",
+      body: JSON.stringify(body ?? {}),
+    }),
+  runNow: (body?: { dry_run?: boolean; force_check?: boolean }) =>
+    request<HeartbeatRunResult>("/heartbeat/run", {
+      method: "POST",
+      body: JSON.stringify(body ?? { dry_run: false, force_check: true }),
+    }),
 };

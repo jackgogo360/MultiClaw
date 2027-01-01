@@ -119,6 +119,7 @@ class TenantRuntime:
     planning_policy: Any | None = None
     plan_generator: Any | None = None
     plan_execution: Any | None = None
+    computer_session_manager: Any | None = None
     secret_handles: list[SecretHandle] = field(default_factory=list)
     clock: RuntimeClock | None = None
     active_run_count: int = 0
@@ -135,6 +136,7 @@ class TenantRuntime:
     _registry_cleared: bool = field(default=False, init=False, repr=False)
     _event_router_cleared: bool = field(default=False, init=False, repr=False)
     _sandbox_closed: bool = field(default=False, init=False, repr=False)
+    _computer_revoked: bool = field(default=False, init=False, repr=False)
 
     def idle_expired(self, now_ms: int, idle_ttl_ms: int) -> bool:
         return (now_ms - self.last_used_at_ms) > idle_ttl_ms
@@ -238,6 +240,16 @@ class TenantRuntime:
                     remaining_handles.append(handle)
                     _remember(error, f"secret_handles[{index}].close")
             self.secret_handles = remaining_handles
+
+            if not self._computer_revoked and self.computer_session_manager is not None:
+                try:
+                    result = self.computer_session_manager.revoke_tenant(self.tenant_id)
+                    if inspect.isawaitable(result):
+                        await result
+                except BaseException as error:
+                    _remember(error, "computer_session_manager.revoke_tenant")
+                else:
+                    self._computer_revoked = True
 
             if not self._sandbox_closed and self.sandbox_controller is not None:
                 try:

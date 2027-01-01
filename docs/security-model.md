@@ -120,3 +120,22 @@ shell、code_exec 和 stdio MCP 使用不同 profile；workspace/network/subproc
 - **密钥服务：** keyring 是部署文件/环境输入，没有 KMS/Vault 的审计、自动轮换或硬件边界。
 
 这些限制不得通过扩大 MCP grant、关闭 audit、启用 unsafe sandbox 或绕过 readiness 来“修复”。
+
+
+## 双向 IM 网关与零隐式信任绑定
+
+- **零隐式身份映射（Zero-Implicit-Trust）**：系统不根据 IM 邮箱、显示名或群成员列表自动关联租户账号。外部用户必须由已认证租户在 5 分钟近期认证窗口内签发一次性配对码，并在对应 IM 网关发送 `/bind <code>` 完成显式绑定；配对码以 HMAC-SHA256 摘要入库，连续 5 次校验失败即锁定。
+- **网关凭据与回调隔离**：飞书、Slack、企微机器人凭据全部通过 `SecretEnvelopeService`（AAD 绑定 `(tenant_id, workspace_id, secret_id, im_gateway)`）加密保存；公开 HTTP 回调路由依据各平台规范完成签名与解密校验（飞书 `X-Lark-Signature` 与 AES-256-CBC、Slack `v0` HMAC 与 300 秒重放窗口、企微 `WXBizMsgCrypt` 含 `ReceiveId == CorpId` 校验），并通过 `(gateway_id, external_event_id)` 唯一索引去重。
+- **群聊最小暴露与审批边界**：群聊默认关闭（`allow_group_mentions = false`）；即便开启，也仅响应已激活绑定且显式 `@Bot` 的指令。交互式审批卡片及企微短码兜底（`/ok`、`/no`）均校验操作者 `external_user_id` 与绑定一致，并复用工作流与 Plan 的版本化 CAS 状态机，绝不绕过租户隔离与权限规则。
+
+## Computer Use 沙箱隔离与抗注入边界
+
+- **多模态与路径受限读取**：模型消息中使用紧凑的 `image_ref` 引用；Provider 序列化仅在请求构造阶段通过 `O_NOFOLLOW` 且严格限定于工作区 `.multiclaw/computer-use/` 下按需读取 PNG 并控制最新滑动窗口（默认 3 张），绝不将 base64 写入 `memory_entries`、`execution_checkpoints` 或 SSE 日志。
+- **网络、SSRF 与容器加固**：浏览器模式通过 [`BrowserUrlPolicy`](../src/multiclaw/computer/browser_runtime.py) 与 [`NetworkPolicy`](../src/multiclaw/tools/network_policy.py) 在主文档、子请求、重定向及 WebSocket 层拦截回环（`127.0.0.1`/`::1`）、内网与云元数据地址（`169.254.169.254`），且启动时执行 fail-closed 自检。桌面模式运行在 `container` 后端（`--read-only`、`--cap-drop=ALL`、`--security-opt=no-new-privileges:true`、`--network=none`、屏蔽 `.git` 写入与 `.env*` 读取）。
+- **Vault 凭据注入与不可重放守卫**：`browser_type` 使用 `secret_ref` 时直接从 [`SecretResolver`](../src/multiclaw/secrets/resolver.py) 解密注入并立即清零 `SecretBytes`，强制要求人工审批（不可被持久化 `allow` 规则绕过），并在截屏前遮罩密码框及脱敏输出。所有变更类浏览器/桌面动作声明 `RecoveryStrategy.MANUAL_UNCERTAIN`，崩溃恢复阶段绝不自动重放，渲染内容全程包裹 `UNTRUSTED_PAGE_CONTENT` 隔离提示注入。
+
+## 主动心跳巡检：成本、隐私与只读隔离边界
+
+- **两级漏斗零 LLM 浪费与全局预算兜底**：Stage 1（记忆承诺、工作区 Diff 与受控外网 Watch）完全由确定性规则计算变更指纹；无信号增量且晨报未到期时 **0 次 LLM 调用**。Stage 2 仅以只读无工具（`tools=None`）推理判断相关性并归档提醒，绝不在无人值守时自动触发写入文件、执行 Shell 或外网副作用操作；成本计入工作区心跳日配额与租户全局 `tenant_daily_token_limit`。
+- **Fail-Closed 密钥解析与抗注入监测**：当 `secrets.allow_platform_fallback = false` 且租户未配置可用 BYOK 密钥时，心跳自动跳过 LLM 分诊而绝不回退平台共享密钥。URL 监控抓包与 Topic 检索复用 [`NetworkPolicy`](../src/multiclaw/tools/network_policy.py) 防 SSRF 与重定向内网探测，所有外部摘要文本标记不可信边界。
+- **静音、幂等与推送脱敏**：所有通知受用户工作区时区、Quiet Hours、`dedupe_key` 冷却窗口与每日通知限额门控；Expo 移动推送仅下发短标题与深链 `multiclaw://alerts/{alert_id}`，不在推送载荷中泄露记忆正文或工作区敏感细节；IM 卡片交互回调沿用双向 IM 平台验签体系并隔离跨租户操作。

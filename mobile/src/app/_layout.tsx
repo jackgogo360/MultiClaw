@@ -36,6 +36,13 @@ function RootNavigator() {
       const target = extractPushRoute(response.notification.request.content.data);
       if (!target) return;
       handledNotificationIdRef.current = id;
+      if (target.kind === "alert") {
+        router.push({
+          pathname: "/alerts/[alertId]",
+          params: { alertId: target.alertId },
+        });
+        return;
+      }
       router.push({
         pathname: "/chat/[sessionId]",
         params: target.approvalId

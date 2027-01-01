@@ -1,9 +1,12 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useAuth } from "@/lib/auth-context-store";
+import { heartbeatApi } from "@/lib/api";
 import { AutomationsPanel } from "@/components/automations/AutomationsPanel";
+import { InboxDrawer } from "@/components/heartbeat/InboxDrawer";
 import { SettingsPanel } from "@/components/settings/SettingsPanel";
 import { ManualModal } from "@/components/help/ManualModal";
 import {
+  BellIcon,
   BookOpenIcon,
   ClockIcon,
   LogOutIcon,
@@ -25,10 +28,34 @@ export function AppLayout({
   const { email, logout } = useAuth();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [automationsOpen, setAutomationsOpen] = useState(false);
+  const [inboxOpen, setInboxOpen] = useState(false);
+  const [unreadAlerts, setUnreadAlerts] = useState(0);
   const [manualOpen, setManualOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   const initials = email ? email.slice(0, 2).toUpperCase() : "MC";
+
+  useEffect(() => {
+    if (!email) {
+      return;
+    }
+    let cancelled = false;
+    void heartbeatApi
+      .listAlerts("unread", 1)
+      .then((res) => {
+        if (!cancelled) {
+          setUnreadAlerts(res.unread_count);
+        }
+      })
+      .catch(() => {
+        // Heartbeat may be disabled on some deployments.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [email]);
+
+  const displayedUnreadAlerts = email ? unreadAlerts : 0;
 
   const sidebarContent = (
     <div className="flex h-full flex-col">
@@ -59,6 +86,27 @@ export function AppLayout({
       <div className="shrink-0 border-t border-border bg-surface/80 p-3">
         {email && (
           <div className="space-y-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                setInboxOpen(true);
+                setMobileNavOpen(false);
+              }}
+              className="flex w-full items-center justify-between rounded-lg border border-border bg-input/80 px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:border-accent/45 hover:bg-elevated"
+            >
+              <span className="flex items-center gap-2">
+                <BellIcon size={14} className="text-accent" />
+                <span>Proactive Inbox</span>
+              </span>
+              {displayedUnreadAlerts > 0 ? (
+                <span className="rounded-full bg-accent px-1.5 py-0.5 font-mono text-[10px] font-semibold text-white">
+                  {displayedUnreadAlerts}
+                </span>
+              ) : (
+                <span className="text-[11px] text-muted-foreground">0</span>
+              )}
+            </button>
+
             <div className="grid grid-cols-3 gap-1.5">
               <button
                 type="button"
@@ -153,6 +201,11 @@ export function AppLayout({
         {children}
       </main>
 
+      <InboxDrawer
+        open={inboxOpen}
+        onClose={() => setInboxOpen(false)}
+        onUnreadCountChange={setUnreadAlerts}
+      />
       <AutomationsPanel open={automationsOpen} onClose={() => setAutomationsOpen(false)} />
       <SettingsPanel open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <ManualModal open={manualOpen} onClose={() => setManualOpen(false)} />

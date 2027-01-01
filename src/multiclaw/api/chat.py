@@ -107,7 +107,10 @@ def encode_run_metadata(session_id: str, run_id: str) -> str:
 
 
 def encode_scoped_event(event: ScopedEvent) -> str:
-    safe_event = event.model_copy(update={"data": redact(event.data)})
+    safe_data = redact(event.data)
+    if event.event_type == "computer.frame":
+        return DataStreamEncoder.data_part("data-computer-frame", safe_data, transient=True)
+    safe_event = event.model_copy(update={"data": safe_data})
     return DataStreamEncoder.scoped_event(safe_event)
 
 

@@ -1,25 +1,47 @@
 import { useEffect, useState } from "react";
 import {
   channelApi,
+  heartbeatApi,
+  imApi,
   triggerApi,
   webhookApi,
   type ChannelEventType,
   type ChannelType,
+  type HeartbeatConfigResponse,
+  type HeartbeatWatch,
+  type IMBinding,
+  type IMGateway,
+  type IMPlatform,
   type NotificationChannel,
   type ScheduledTrigger,
   type TriggerDelivery,
   type WebhookTrigger,
 } from "@/lib/api";
-import { BellIcon, ClockIcon, WebhookIcon, XIcon } from "@/components/ui/Icons";
+import {
+  ActivityIcon,
+  BellIcon,
+  ClockIcon,
+  MessageIcon,
+  WebhookIcon,
+  XIcon,
+} from "@/components/ui/Icons";
+import { HeartbeatSection } from "@/components/automations/HeartbeatSection";
+import { IMGatewaysSection } from "@/components/automations/IMGatewaysSection";
 
 interface AutomationsPanelProps {
   open: boolean;
   onClose: () => void;
 }
 
-type AutomationsTab = "triggers" | "webhooks" | "channels";
+type AutomationsTab = "triggers" | "webhooks" | "channels" | "im" | "heartbeat";
 
-const EVENT_OPTIONS: ChannelEventType[] = ["completed", "failed", "awaiting_user"];
+const EVENT_OPTIONS: ChannelEventType[] = [
+  "completed",
+  "failed",
+  "awaiting_user",
+  "proactive_brief",
+  "proactive_alert",
+];
 
 export function AutomationsPanel({ open, onClose }: AutomationsPanelProps) {
   if (!open) return null;
@@ -37,6 +59,12 @@ function AutomationsDialog({ onClose }: { onClose: () => void }) {
   const [triggers, setTriggers] = useState<ScheduledTrigger[]>([]);
   const [webhooks, setWebhooks] = useState<WebhookTrigger[]>([]);
   const [channels, setChannels] = useState<NotificationChannel[]>([]);
+  const [imEnabled, setImEnabled] = useState(false);
+  const [imPlatforms, setImPlatforms] = useState<IMPlatform[]>(["feishu", "wecom", "slack"]);
+  const [imGateways, setImGateways] = useState<IMGateway[]>([]);
+  const [imBindings, setImBindings] = useState<IMBinding[]>([]);
+  const [heartbeatConfig, setHeartbeatConfig] = useState<HeartbeatConfigResponse | null>(null);
+  const [heartbeatWatches, setHeartbeatWatches] = useState<HeartbeatWatch[]>([]);
 
   // Trigger form
   const [trigName, setTrigName] = useState("");
@@ -74,15 +102,33 @@ function AutomationsDialog({ onClose }: { onClose: () => void }) {
     let cancelled = false;
     void (async () => {
       try {
-        const [tRes, wRes, cRes] = await Promise.all([
+        const [tRes, wRes, cRes, imRes, bRes, hbCfgRes, hbWatchRes] = await Promise.all([
           triggerApi.list(),
           webhookApi.list(),
           channelApi.list(),
+          imApi.listGateways().catch(() => null),
+          imApi.listBindings().catch(() => null),
+          heartbeatApi.getConfig().catch(() => null),
+          heartbeatApi.listWatches().catch(() => null),
         ]);
         if (!cancelled) {
           setTriggers(tRes.triggers);
           setWebhooks(wRes.webhooks);
           setChannels(cRes.channels);
+          if (imRes) {
+            setImEnabled(imRes.enabled);
+            setImPlatforms(imRes.allowed_platforms);
+            setImGateways(imRes.gateways);
+          }
+          if (bRes) {
+            setImBindings(bRes);
+          }
+          if (hbCfgRes) {
+            setHeartbeatConfig(hbCfgRes);
+          }
+          if (hbWatchRes) {
+            setHeartbeatWatches(hbWatchRes.watches);
+          }
         }
       } catch (err) {
         if (!cancelled) {
@@ -448,6 +494,22 @@ function AutomationsDialog({ onClose }: { onClose: () => void }) {
             <BellIcon size={14} />
             <span>Notification Channels</span>
           </button>
+          <button
+            type="button"
+            onClick={() => setTab("im")}
+            className={`settings-nav-item ${tab === "im" ? "is-active" : ""}`}
+          >
+            <MessageIcon size={14} />
+            <span>IM Gateways</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("heartbeat")}
+            className={`settings-nav-item ${tab === "heartbeat" ? "is-active" : ""}`}
+          >
+            <ActivityIcon size={14} />
+            <span>Heartbeat</span>
+          </button>
         </div>
 
         <div className="settings-panel__body flex-1 space-y-5 overflow-y-auto px-6 py-5">
@@ -812,6 +874,28 @@ function AutomationsDialog({ onClose }: { onClose: () => void }) {
                 </div>
               )}
             </div>
+          ) : tab === "im" ? (
+            <IMGatewaysSection
+              imEnabled={imEnabled}
+              allowedPlatforms={imPlatforms}
+              gateways={imGateways}
+              bindings={imBindings}
+              busy={busy}
+              setBusy={setBusy}
+              setFeedback={setFeedback}
+              onGatewaysChange={setImGateways}
+              onBindingsChange={setImBindings}
+            />
+          ) : tab === "heartbeat" ? (
+            <HeartbeatSection
+              configData={heartbeatConfig}
+              watches={heartbeatWatches}
+              busy={busy}
+              setBusy={setBusy}
+              setFeedback={setFeedback}
+              onConfigChange={setHeartbeatConfig}
+              onWatchesChange={setHeartbeatWatches}
+            />
           ) : (
             <div className="space-y-4">
               <div className="secret-entry space-y-3">

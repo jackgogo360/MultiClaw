@@ -30,6 +30,10 @@ PUBLIC_EXACT = {
 MOBILE_AUTH_PREFIXES = ("/auth/mobile/", "/api/auth/mobile/")
 _AUTH_COOKIE_NAMES = (SESSION_COOKIE_NAME, CSRF_COOKIE_NAME, "recovery_token")
 _WEBHOOK_INVOKE_RE = re.compile(r"^/api/webhooks/[^/]+$")
+_IM_POST_CALLBACK_RE = re.compile(
+    r"^/api/im/(?:feishu/callback|wecom/callback|slack/events|slack/interactions)/[^/]+$"
+)
+_IM_GET_CALLBACK_RE = re.compile(r"^/api/im/wecom/callback/[^/]+$")
 RECOVERY_ROUTE_METHODS = {
     ("GET", "/api/account/deletion"),
     ("POST", "/api/account/deletion/recover"),
@@ -48,7 +52,14 @@ def _extract_bearer(request: Request) -> str | None:
 
 
 def _is_public_webhook_invoke(method: str, path: str) -> bool:
-    return method == "POST" and _WEBHOOK_INVOKE_RE.fullmatch(path) is not None
+    if method == "POST" and (
+        _WEBHOOK_INVOKE_RE.fullmatch(path) is not None
+        or _IM_POST_CALLBACK_RE.fullmatch(path) is not None
+    ):
+        return True
+    if method == "GET" and _IM_GET_CALLBACK_RE.fullmatch(path) is not None:
+        return True
+    return False
 
 
 class AuthMiddleware(BaseHTTPMiddleware):

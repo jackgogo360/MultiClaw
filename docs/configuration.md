@@ -305,6 +305,59 @@ MCP 配置可启动本地进程或连接远程服务，必须视为代码和网�
 | `observability.otlp_endpoint` | `MULTICLAW_OBSERVABILITY__OTLP_ENDPOINT` | string / 空 | 部署相关；可选 OTLP exporter 目标地址 |
 | `observability.service_name` | `MULTICLAW_OBSERVABILITY__SERVICE_NAME` | string / `multiclaw` | 服务名标签 |
 
+## 双向 IM 网关：`im`
+
+| TOML key | 环境变量 | 类型 / 默认值 / 约束 | 分类与说明 |
+|---|---|---|---|
+| `im.enabled` | `MULTICLAW_IM__ENABLED` | bool / `false` | 功能开关；默认关闭，开启后启用 IM 网关与长连接 worker |
+| `im.max_gateways_per_tenant` | `MULTICLAW_IM__MAX_GATEWAYS_PER_TENANT` | int / `5` / `1..50` | 单租户可配置的 IM 机器人网关上限 |
+| `im.pairing_ttl_seconds` | `MULTICLAW_IM__PAIRING_TTL_SECONDS` | int / `600` / `60..3600` | 一次性 `/bind` 配对码有效期（秒） |
+| `im.stream_edit_interval_ms` | `MULTICLAW_IM__STREAM_EDIT_INTERVAL_MS` | int / `1800` / `500..10000` | 飞书与 Slack 消息流式增量刷新的节流间隔（毫秒） |
+| `im.approval_card_ttl_seconds` | `MULTICLAW_IM__APPROVAL_CARD_TTL_SECONDS` | int / `900` / `60..3600` | 企微短码兜底审批指令（`/ok` / `/no`）有效期（秒） |
+| `im.allowed_platforms` | `MULTICLAW_IM__ALLOWED_PLATFORMS` | string[] / `["feishu", "wecom", "slack"]` | 允许配置的 IM 平台子集 |
+
+## Computer Use 沙箱：`tools.computer_use`
+
+| TOML key | 环境变量 | 类型 / 默认值 / 约束 | 分类与说明 |
+|---|---|---|---|
+| `tools.computer_use.enabled` | `MULTICLAW_TOOLS__COMPUTER_USE__ENABLED` | bool / `false` | 功能开关；开启后注册有状态浏览器工具并执行启动 SSRF 自检 |
+| `tools.computer_use.mode` | `MULTICLAW_TOOLS__COMPUTER_USE__MODE` | `browser` 或 `desktop` / `browser` | 默认交互模式 |
+| `tools.computer_use.desktop_enabled` | `MULTICLAW_TOOLS__COMPUTER_USE__DESKTOP_ENABLED` | bool / `false` | 允许容器内 Xvfb 桌面模式（需模型声明 `vision` capability tag） |
+| `tools.computer_use.backend` | `MULTICLAW_TOOLS__COMPUTER_USE__BACKEND` | `container` / `container` | 桌面模式仅支持容器沙箱后端 |
+| `tools.computer_use.container_image` | `MULTICLAW_TOOLS__COMPUTER_USE__CONTAINER_IMAGE` | string / `multiclaw-computer:latest` | Xvfb + fluxbox + xdotool + scrot 桌面沙箱镜像 |
+| `tools.computer_use.browser_executable_path` | `MULTICLAW_TOOLS__COMPUTER_USE__BROWSER_EXECUTABLE_PATH` | string? / `null` | 可选浏览器二进制覆盖路径 |
+| `tools.computer_use.viewport_width` | `MULTICLAW_TOOLS__COMPUTER_USE__VIEWPORT_WIDTH` | int / `1280` / `640..3840` | 视口与虚拟屏幕宽度 |
+| `tools.computer_use.viewport_height` | `MULTICLAW_TOOLS__COMPUTER_USE__VIEWPORT_HEIGHT` | int / `800` / `480..2160` | 视口与虚拟屏幕高度 |
+| `tools.computer_use.idle_ttl_seconds` | `MULTICLAW_TOOLS__COMPUTER_USE__IDLE_TTL_SECONDS` | int / `600` / `30..3600` | 空闲沙箱会话自动回收时间 |
+| `tools.computer_use.max_sessions_per_tenant` | `MULTICLAW_TOOLS__COMPUTER_USE__MAX_SESSIONS_PER_TENANT` | int / `2` / `1..10` | 单租户并发 Computer Use 会话上限 |
+| `tools.computer_use.max_live_screenshots_in_context` | `MULTICLAW_TOOLS__COMPUTER_USE__MAX_LIVE_SCREENSHOTS_IN_CONTEXT` | int / `3` / `1..10` | 多模态请求上下文中保留的最新截图滑动窗口上限 |
+| `tools.computer_use.max_actions_per_run` | `MULTICLAW_TOOLS__COMPUTER_USE__MAX_ACTIONS_PER_RUN` | int / `40` / `1..200` | 单次 run 内允许执行的变更动作上限 |
+| `tools.computer_use.max_artifact_bytes_per_workspace` | `MULTICLAW_TOOLS__COMPUTER_USE__MAX_ARTIFACT_BYTES_PER_WORKSPACE` | int / `268435456` | 工作区 `.multiclaw/computer-use/` 截图与下载配额上限 |
+| `tools.computer_use.vision_tokens_per_image` | `MULTICLAW_TOOLS__COMPUTER_USE__VISION_TOKENS_PER_IMAGE` | int / `1400` / `256..4096` | 上下文压缩阶段每张实时截图的固定 token 估算权重 |
+| `tools.computer_use.allowed_domains` | `MULTICLAW_TOOLS__COMPUTER_USE__ALLOWED_DOMAINS` | string[] / `[]` | 可选域名白名单（支持 `*.example.com`） |
+| `tools.computer_use.blocked_domains` | `MULTICLAW_TOOLS__COMPUTER_USE__BLOCKED_DOMAINS` | string[] / `["169.254.169.254", "localhost", "*.local"]` | 域名黑名单，优先级始终高于白名单 |
+| `tools.computer_use.allow_private_networks` | `MULTICLAW_TOOLS__COMPUTER_USE__ALLOW_PRIVATE_NETWORKS` | bool / `false` | 严格建议保持 `false`，禁止访问内网/环回与元数据地址 |
+| `tools.computer_use.desktop_network_isolated` | `MULTICLAW_TOOLS__COMPUTER_USE__DESKTOP_NETWORK_ISOLATED` | bool / `true` | 桌面容器默认强制 `--network=none` |
+
+多模态视觉路由请在 `[llm.capability_tags]` 为支持视觉的模型显式声明 `"vision"`（例如 `["text", "function_calling", "vision"]`）。缺少 `"vision"` 标签的模型仅注册 DOM 快照浏览器能力，不注入 base64 图像也不注册桌面 GUI 工具。
+
+## 主动心跳巡检：`heartbeat`
+
+两级漏斗式主动个人助理巡检开关（设计见[主动心跳巡检设计](superpowers/specs/2026-12-31-proactive-heartbeat-design.md)）。默认关闭，开启前各租户也可通过工作区配置独立的巡检频次、晨报 Cron、静音时段与预算上限。
+
+| TOML key | 环境变量 | 类型 / 默认值 / 约束 | 分类与说明 |
+|---|---|---|---|
+| `heartbeat.enabled` | `MULTICLAW_HEARTBEAT__ENABLED` | bool / `false` | 运行开关；为 `true` 时后台启动 `HeartbeatWorker` |
+| `heartbeat.poll_interval_seconds` | `MULTICLAW_HEARTBEAT__POLL_INTERVAL_SECONDS` | float / `30.0` / `>=5` | Worker 轮询租户到期任务间隔 |
+| `heartbeat.triage_model` | `MULTICLAW_HEARTBEAT__TRIAGE_MODEL` | string / 空 | Stage 2 只读分诊优先路由模型，空值回退默认模型 |
+| `heartbeat.max_triage_tokens_per_run` | `MULTICLAW_HEARTBEAT__MAX_TRIAGE_TOKENS_PER_RUN` | int / `4000` | 单次 Stage 2 轻量分诊输出/消耗软上限 |
+| `heartbeat.default_daily_token_budget` | `MULTICLAW_HEARTBEAT__DEFAULT_DAILY_TOKEN_BUDGET` | int / `30000` | 新工作区默认每日心跳专用 Token 配额（受租户全局上限兜底） |
+| `heartbeat.default_cooldown_minutes` | `MULTICLAW_HEARTBEAT__DEFAULT_COOLDOWN_MINUTES` | int / `360` | 同一 `dedupe_key` 在该冷却窗口内不再重复推送 |
+| `heartbeat.max_watches_per_tenant` | `MULTICLAW_HEARTBEAT__MAX_WATCHES_PER_TENANT` | int / `10` | 每个工作区允许添加的外部监控项上限 |
+| `heartbeat.min_watch_interval_minutes` | `MULTICLAW_HEARTBEAT__MIN_WATCH_INTERVAL_MINUTES` | int / `30` | 监控项最短抓区间隔 |
+| `heartbeat.default_interval_minutes` | `MULTICLAW_HEARTBEAT__DEFAULT_INTERVAL_MINUTES` | int / `60` | 新建工作区默认巡检周期 |
+| `heartbeat.default_max_notifications_per_day` | `MULTICLAW_HEARTBEAT__DEFAULT_MAX_NOTIFICATIONS_PER_DAY` | int / `5` | 每日主动通知推送上限 |
+
 ## 最小生产检查清单
 
 - 用独立 secret 管理渠道提供数据库凭据、JWT key、keyring 和邮件 API key。

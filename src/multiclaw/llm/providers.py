@@ -2,9 +2,12 @@ import json
 from abc import ABC, abstractmethod
 from copy import deepcopy
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from multiclaw.llm.multimodal import hydrate_multimodal_messages
 
 
 class _ProviderResponseModel(BaseModel):
@@ -263,10 +266,21 @@ class OpenAIAdapter(ProviderAdapter):
         tools: list[dict[str, Any]],
         stream: bool = False,
         max_output_tokens: int | None = None,
+        *,
+        workspace_root: Path | None = None,
+        max_live_images: int = 3,
+        vision_enabled: bool = True,
     ) -> dict[str, Any]:
+        hydrated_messages = hydrate_multimodal_messages(
+            messages,
+            provider="openai",
+            workspace_root=workspace_root,
+            max_live_images=max_live_images,
+            vision_enabled=vision_enabled,
+        )
         body: dict[str, Any] = {
             "model": model,
-            "messages": messages,
+            "messages": hydrated_messages,
         }
         if max_output_tokens is not None:
             if max_output_tokens <= 0:
@@ -343,23 +357,35 @@ class AnthropicAdapter(ProviderAdapter):
         tools: list[dict[str, Any]],
         stream: bool = False,
         max_output_tokens: int | None = None,
+        *,
+        workspace_root: Path | None = None,
+        max_live_images: int = 3,
+        vision_enabled: bool = True,
     ) -> dict[str, Any]:
         if max_output_tokens is not None and max_output_tokens <= 0:
             raise ValueError("max_output_tokens must be positive")
+        hydrated_messages = hydrate_multimodal_messages(
+            messages,
+            provider="anthropic",
+            workspace_root=workspace_root,
+            max_live_images=max_live_images,
+            vision_enabled=vision_enabled,
+        )
         normalized_messages: list[dict[str, Any]] = []
         system: list[dict[str, Any]] = []
-        for message in messages:
+        for message in hydrated_messages:
             role = message["role"]
             if role in {"system", "developer"}:
                 system.extend(self._content_blocks(message.get("content")))
                 continue
             if role == "tool":
                 role = "user"
+                tool_content = message.get("content")
                 blocks = [
                     {
                         "type": "tool_result",
                         "tool_use_id": message["tool_call_id"],
-                        "content": message.get("content") or "",
+                        "content": tool_content if tool_content else "",
                     }
                 ]
             else:

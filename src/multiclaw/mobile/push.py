@@ -29,7 +29,13 @@ from multiclaw.tenancy.context import TenantContext
 
 logger = logging.getLogger(__name__)
 
-PUSH_EVENTS: tuple[str, ...] = ("awaiting_user", "completed", "failed")
+PUSH_EVENTS: tuple[str, ...] = (
+    "awaiting_user",
+    "completed",
+    "failed",
+    "proactive_brief",
+    "proactive_alert",
+)
 PUSH_PROVIDERS = frozenset({"expo"})
 EXPO_TOKEN_PATTERN = re.compile(r"^Expo(nent)?PushToken\[[A-Za-z0-9_\-]{8,200}\]$")
 _ID_PATTERN = re.compile(r"^[A-Za-z0-9_\-]{1,64}$")
@@ -39,6 +45,8 @@ _EVENT_TEXT: dict[str, tuple[str, str]] = {
     "awaiting_user": ("MultiClaw 等待确认", "有一项操作需要你确认"),
     "completed": ("MultiClaw 任务完成", "你的任务已完成，点击查看结果"),
     "failed": ("MultiClaw 任务失败", "你的任务未能完成，点击查看详情"),
+    "proactive_brief": ("MultiClaw 每日简报已生成", "点击查看今日关注动态与待办摘要"),
+    "proactive_alert": ("MultiClaw 发现一条关注更新", "点击查看详情与建议操作"),
 }
 
 
@@ -106,14 +114,22 @@ def build_push_message(
     session_id: str | None,
     run_id: str | None = None,
     approval_id: str | None = None,
+    alert_id: str | None = None,
 ) -> dict[str, Any]:
     """Build an Expo push message containing only fixed text and opaque ids."""
     title, body = _EVENT_TEXT[event]
     data: dict[str, str] = {"event": event}
-    for key, value in (("session_id", session_id), ("run_id", run_id), ("approval_id", approval_id)):
+    for key, value in (
+        ("session_id", session_id),
+        ("run_id", run_id),
+        ("approval_id", approval_id),
+        ("alert_id", alert_id),
+    ):
         safe = _safe_id(value)
         if safe is not None:
             data[key] = safe
+    if "alert_id" in data:
+        data["deep_link"] = f"multiclaw://alerts/{data['alert_id']}"
     return {
         "to": token,
         "title": title,
@@ -155,11 +171,21 @@ class MobilePushService:
         session_id: str | None,
         run_id: str | None = None,
         approval_id: str | None = None,
+        alert_id: str | None = None,
     ) -> None:
         """Fire-and-forget delivery; failures are logged and never reach the caller."""
         if not self.available or event not in PUSH_EVENTS:
             return
-        self.spawn(self.notify(user_id, event, session_id=session_id, run_id=run_id, approval_id=approval_id))
+        self.spawn(
+            self.notify(
+                user_id,
+                event,
+                session_id=session_id,
+                run_id=run_id,
+                approval_id=approval_id,
+                alert_id=alert_id,
+            )
+        )
 
     def spawn(self, coro: Coroutine[Any, Any, Any]) -> None:
         """Run a delivery coroutine in the background, tracked so ``close`` can cancel it."""
@@ -175,6 +201,7 @@ class MobilePushService:
         session_id: str | None,
         run_id: str | None = None,
         approval_id: str | None = None,
+        alert_id: str | None = None,
     ) -> int:
         if not self.available or event not in PUSH_EVENTS:
             return 0
@@ -194,7 +221,12 @@ class MobilePushService:
                     (
                         device.device_id,
                         build_push_message(
-                            token, event, session_id=session_id, run_id=run_id, approval_id=approval_id
+                            token,
+                            event,
+                            session_id=session_id,
+                            run_id=run_id,
+                            approval_id=approval_id,
+                            alert_id=alert_id,
                         ),
                     )
                 )

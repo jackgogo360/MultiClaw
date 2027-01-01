@@ -64,6 +64,9 @@ class RuntimePool:
         self.background_runs = None
         self.collaboration = None
         self.evolution = None
+        self.im = None
+        self.heartbeat = None
+        self.computer_sessions = getattr(factory, "computer_session_manager", None)
 
     def _retry_after_seconds(self) -> int:
         return max(1, math.ceil(self.idle_ttl_ms / 1000))
@@ -140,6 +143,12 @@ class RuntimePool:
             await self.background_runs.revoke(tenant_id)
         if self.evolution is not None:
             await self.evolution.revoke(tenant_id)
+        if self.im is not None:
+            await self.im.revoke_tenant(tenant_id)
+        if self.heartbeat is not None:
+            await self.heartbeat.revoke_tenant(tenant_id)
+        if self.computer_sessions is not None:
+            await self.computer_sessions.revoke_tenant(tenant_id)
         async with self._tenant_lock(tenant_id):
             runtime = self._runtimes.get(tenant_id)
             if runtime is None:
@@ -187,6 +196,8 @@ class RuntimePool:
     async def close(self) -> None:
         if self.background_runs is not None:
             await self.background_runs.close()
+        if self.computer_sessions is not None:
+            await self.computer_sessions.close_all()
         async with self._close_lock:
             if self._closed and not self._runtimes:
                 return
