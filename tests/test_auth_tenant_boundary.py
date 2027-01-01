@@ -1911,6 +1911,34 @@ async def test_auth_cleanup_worker_deletes_only_codes_expired_by_db_clock(
     assert len(await _get_verification_rows(migrated_database, "live-recovery@example.com")) == 1
 
 
+@pytest.mark.asyncio
+async def test_auth_cleanup_worker_skips_write_transaction_when_no_codes_expired(
+    migrated_database: Database,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import multiclaw.auth.cleanup as cleanup_module
+
+    now_ms = await _db_now_seconds(migrated_database) * 1000
+    await _seed_verification_row(
+        migrated_database,
+        email="live-only@example.com",
+        code_digest="live-only",
+        purpose="login",
+        expires_at=now_ms + 60_000,
+        created_at=now_ms - 1_000,
+    )
+
+    def _unexpected_write_uow(*args, **kwargs):
+        raise AssertionError("AuthUnitOfWork should not be opened when no codes are expired")
+
+    monkeypatch.setattr(cleanup_module, "AuthUnitOfWork", _unexpected_write_uow)
+
+    deleted = await AuthCleanupWorker(migrated_database).run_once()
+
+    assert deleted == 0
+    assert len(await _get_verification_rows(migrated_database, "live-only@example.com")) == 1
+
+
 def test_only_latest_unused_login_code_is_valid_in_frozen_layout(
     client: TestClient,
     migrated_database: Database,
