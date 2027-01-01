@@ -25,6 +25,7 @@ MAX_CURATION_OPS = 10
 RECENCY_HALF_LIFE_MS = 30 * 86_400_000
 PRUNE_AFTER_MS = 30 * 86_400_000
 _WORD = re.compile(r"[a-z0-9_]{3,}")
+_CJK_RUN = re.compile(r"[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]+")
 
 
 def _now() -> int:
@@ -36,7 +37,15 @@ def _scope(context: TenantContext):
 
 
 def _words(text: str) -> set[str]:
-    return set(_WORD.findall(text.lower()))
+    lowered = text.lower()
+    tokens = set(_WORD.findall(lowered))
+    for run in _CJK_RUN.findall(lowered):
+        if len(run) == 1:
+            tokens.add(run)
+        else:
+            for idx in range(len(run) - 1):
+                tokens.add(run[idx : idx + 2])
+    return tokens
 
 
 def clean(content: str) -> str:
@@ -196,6 +205,15 @@ class ExperienceStore:
         async with self._db.write_transaction() as conn:
             result = await conn.execute(update(exp).where(
                 *_scope(context), exp.c.status == "active", exp.c.hit_count == 0,
+                exp.c.created_at < cutoff).values(status="retired", version=exp.c.version + 1))
+            return result.rowcount or 0
+
+    async def prune_all_stale(self, *, now_ms: int | None = None) -> int:
+        """Scheduled cleanup: retire unused active experiences older than PRUNE_AFTER_MS."""
+        cutoff = (_now() if now_ms is None else now_ms) - PRUNE_AFTER_MS
+        async with self._db.write_transaction() as conn:
+            result = await conn.execute(update(exp).where(
+                exp.c.status == "active", exp.c.hit_count == 0,
                 exp.c.created_at < cutoff).values(status="retired", version=exp.c.version + 1))
             return result.rowcount or 0
 

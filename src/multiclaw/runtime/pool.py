@@ -77,10 +77,22 @@ class RuntimePool:
             if runtime is not None:
                 if self._closed:
                     raise RuntimeError("runtime pool is closed")
-                if not getattr(runtime, "is_available", True):
-                    raise RuntimeUnavailableError(self._retry_after_seconds())
-                self._touch_runtime(runtime)
-                return runtime
+                if (
+                    getattr(runtime, "evolution_stale", False)
+                    and runtime.active_run_count == 0
+                    and runtime.active_executing_run_count == 0
+                    and runtime.active_tool_execution_count == 0
+                ):
+                    self._mark_runtime_unavailable(runtime)
+                    await runtime.close()
+                    if self._runtimes.get(context.tenant_id) is runtime:
+                        self._runtimes.pop(context.tenant_id, None)
+                    runtime = None
+                else:
+                    if not getattr(runtime, "is_available", True):
+                        raise RuntimeUnavailableError(self._retry_after_seconds())
+                    self._touch_runtime(runtime)
+                    return runtime
 
             async with self._capacity_lock:
                 if self._closed:
@@ -101,6 +113,25 @@ class RuntimePool:
 
     async def peek(self, tenant_id: str) -> TenantRuntime | None:
         return self._runtimes.get(tenant_id)
+
+    async def invalidate_tenant(self, tenant_id: str) -> bool:
+        """Drop an idle cached runtime (or mark it stale if busy) so new evolution artifacts apply."""
+        async with self._tenant_lock(tenant_id):
+            runtime = self._runtimes.get(tenant_id)
+            if runtime is None:
+                return False
+            if (
+                runtime.active_run_count == 0
+                and runtime.active_executing_run_count == 0
+                and runtime.active_tool_execution_count == 0
+            ):
+                self._mark_runtime_unavailable(runtime)
+                await runtime.close()
+                if self._runtimes.get(tenant_id) is runtime:
+                    self._runtimes.pop(tenant_id, None)
+                return True
+            runtime.evolution_stale = True
+            return False
 
     async def revoke(self, tenant_id: str) -> None:
         if self.collaboration is not None:

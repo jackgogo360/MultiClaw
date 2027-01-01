@@ -3,6 +3,7 @@ import json
 import logging
 import re
 from collections.abc import AsyncIterator, Awaitable, Callable
+from pathlib import Path
 from typing import Any, Literal
 
 import httpx
@@ -121,12 +122,109 @@ class MultiClawAgent(ToolCallAgent):
             knowledge_retriever=knowledge_retriever,
         )
         self.skill_manager = skill_manager or SkillManager()
+        self.evolution_tracker: Any | None = None
         self.tool_batch_executor = ToolBatchExecutor(
             registry=registry,
             scheduler=scheduler,
             max_concurrency=settings.tools.parallel_max_concurrency,
             enabled=settings.tools.parallel_read_only_enabled,
         )
+
+    def _evolution(self) -> Any | None:
+        return getattr(self, "evolution_tracker", None) or getattr(
+            getattr(self, "context_builder", None), "experience_provider", None
+        )
+
+    def _workspace_rel_paths(self, normalized_calls: list[dict[str, Any]]) -> list[str]:
+        disc = getattr(self.skill_manager, "_discovery", None)
+        root = getattr(disc, "_project_root", None) or getattr(disc, "project_root", None)
+        root_resolved = Path(root).resolve() if root is not None else None
+        out: list[str] = []
+        for call in normalized_calls:
+            raw_args = call.get("arguments")
+            if isinstance(raw_args, str):
+                try:
+                    raw_args = json.loads(raw_args)
+                except (ValueError, TypeError):
+                    continue
+            if not isinstance(raw_args, dict):
+                continue
+            for key in ("path", "file_path", "target_file", "cwd"):
+                value = raw_args.get(key)
+                if not isinstance(value, str) or not value.strip():
+                    continue
+                candidate = Path(value.strip())
+                if candidate.is_absolute() and root_resolved is not None:
+                    try:
+                        rel = candidate.resolve().relative_to(root_resolved).as_posix()
+                    except ValueError:
+                        continue
+                else:
+                    rel = value.strip().lstrip("./") or "."
+                if rel not in out:
+                    out.append(rel)
+        return out
+
+    async def _note_evolution_start(self, context: TenantContext) -> None:
+        tracker = self._evolution()
+        if tracker is None or not context.run_id:
+            return
+        digest = getattr(self.skill_manager, "evolution_bundle_digest", None)
+        if digest and hasattr(tracker, "note_run_bundle"):
+            try:
+                await tracker.note_run_bundle(context, digest)
+            except Exception:
+                pass
+        await self._record_active_evolved_skills(context)
+
+    async def _record_active_evolved_skills(self, context: TenantContext) -> None:
+        tracker = self._evolution()
+        if tracker is None or not context.run_id or not hasattr(tracker, "note_artifact_hits"):
+            return
+        id_map = getattr(self.skill_manager, "evolution_artifact_ids", None) or {}
+        if not id_map:
+            return
+        ids = [id_map[s.name] for s in self.skill_manager.active_skills if s.name in id_map]
+        if ids:
+            try:
+                await tracker.note_artifact_hits(context, ids)
+            except Exception:
+                pass
+
+    async def _after_tool_calls_evolution(
+        self,
+        context: TenantContext,
+        normalized_calls: list[dict[str, Any]],
+        messages: list[dict[str, Any]],
+        seen_skills: set[str],
+        *,
+        blocked_skills: set[str] | None = None,
+    ) -> list[str]:
+        paths = self._workspace_rel_paths(normalized_calls)
+        if not paths:
+            return []
+        newly = self.skill_manager.process_files(paths)
+        activated_names: list[str] = []
+        for skill in newly:
+            if blocked_skills and skill.name in blocked_skills:
+                continue
+            if skill.name not in seen_skills:
+                seen_skills.add(skill.name)
+                if skill.body:
+                    messages.append({"role": "system", "content": skill.format_instructions()})
+                activated_names.append(skill.name)
+        if newly:
+            await self._record_active_evolved_skills(context)
+        return activated_names
+
+    async def _note_evolution_signal(self, context: TenantContext, signal: str) -> None:
+        tracker = self._evolution()
+        if tracker is None or not context.run_id or not hasattr(tracker, "note_signal"):
+            return
+        try:
+            await tracker.note_signal(context, signal)
+        except Exception:
+            pass
 
     def _build_resilience_controller(self) -> ResilienceController | None:
         if not self.settings.agent.resilience_enabled:
@@ -309,6 +407,8 @@ class MultiClawAgent(ToolCallAgent):
                 ),
             },
         ]
+        seen_skills = {name for name, _ in self.skill_manager.get_active_skill_prompts()}
+        await self._note_evolution_start(request.context)
         messages.extend(
             {"role": "system", "content": prompt}
             for _, prompt in self.skill_manager.get_active_skill_prompts()
@@ -403,6 +503,9 @@ class MultiClawAgent(ToolCallAgent):
                         )
                         for outcome in outcomes
                     )
+                    await self._after_tool_calls_evolution(
+                        request.context, normalized_calls, messages, seen_skills
+                    )
                     continue
             invalid_terminal_responses += 1
             if invalid_terminal_responses >= invalid_terminal_limit:
@@ -447,6 +550,8 @@ class MultiClawAgent(ToolCallAgent):
                 self.skill_manager.process_message(user_msg)
 
             skill_prompts = self.skill_manager.get_active_skill_prompts()
+            seen_skills = {name for name, _ in skill_prompts}
+            await self._note_evolution_start(context)
 
             messages = await self._build_context(
                 ContextRequest(
@@ -487,17 +592,20 @@ class MultiClawAgent(ToolCallAgent):
                 if controller is not None:
                     call_decision = controller.observe_calls(normalized_calls)
                     if call_decision.action == ResilienceAction.REFLECT:
+                        await self._note_evolution_signal(context, "reflect")
                         reflection = await self._attempt_reflection(
                             messages,
                             call_decision.reason,
                             before_model=lambda: self._raise_if_cancel_requested(context),
                         )
                         if reflection is None:
+                            await self._note_evolution_signal(context, "terminate")
                             break
                         controller.mark_reflection_used()
                         messages.append(self._build_reflection_feedback_msg(reflection))
                         continue
                     if call_decision.action == ResilienceAction.TERMINATE:
+                        await self._note_evolution_signal(context, "terminate")
                         break
 
                 assistant_msg = _build_assistant_tool_calls_msg(
@@ -517,21 +625,25 @@ class MultiClawAgent(ToolCallAgent):
                         )
                     )
                     await self.remember(context, outcome.observation.content, "tool_result")
+                await self._after_tool_calls_evolution(context, normalized_calls, messages, seen_skills)
 
                 if controller is not None:
                     result_decision = controller.observe_results(result_contents)
                     if result_decision.action == ResilienceAction.REFLECT:
+                        await self._note_evolution_signal(context, "reflect")
                         reflection = await self._attempt_reflection(
                             messages,
                             result_decision.reason,
                             before_model=lambda: self._raise_if_cancel_requested(context),
                         )
                         if reflection is None:
+                            await self._note_evolution_signal(context, "terminate")
                             break
                         controller.mark_reflection_used()
                         messages.append(self._build_reflection_feedback_msg(reflection))
                         continue
                     if result_decision.action == ResilienceAction.TERMINATE:
+                        await self._note_evolution_signal(context, "terminate")
                         break
 
             # Max rounds exceeded — force a final summary without tools
@@ -736,6 +848,8 @@ class MultiClawAgent(ToolCallAgent):
                 for name, body in self.skill_manager.get_active_skill_prompts()
                 if name not in blocked_skills
             ]
+            seen_skills = {name for name, _ in skill_prompts}
+            await self._note_evolution_start(context)
 
             messages, context_report = await self._build_context_with_report(
                 ContextRequest(
@@ -819,12 +933,14 @@ class MultiClawAgent(ToolCallAgent):
                             if controller is not None:
                                 call_decision = controller.observe_calls(normalized_calls)
                                 if call_decision.action == ResilienceAction.REFLECT:
+                                    await self._note_evolution_signal(context, "reflect")
                                     reflection = await self._attempt_reflection(
                                         messages,
                                         call_decision.reason,
                                         before_model=lambda: self._raise_if_cancel_requested(context),
                                     )
                                     if reflection is None:
+                                        await self._note_evolution_signal(context, "terminate")
                                         terminate_requested = True
                                         break
                                     controller.mark_reflection_used()
@@ -839,6 +955,7 @@ class MultiClawAgent(ToolCallAgent):
                                     reflect_requested = True
                                     break
                                 if call_decision.action == ResilienceAction.TERMINATE:
+                                    await self._note_evolution_signal(context, "terminate")
                                     terminate_requested = True
                                     break
 
@@ -889,16 +1006,22 @@ class MultiClawAgent(ToolCallAgent):
                                     )
                                 )
                                 await self.remember(context, outcome.observation.content, "tool_result")
+                            for skill_name in await self._after_tool_calls_evolution(
+                                context, normalized_calls, messages, seen_skills, blocked_skills=blocked_skills
+                            ):
+                                yield {"type": "skill", "name": skill_name, "active": True}
 
                             if controller is not None:
                                 result_decision = controller.observe_results(result_contents)
                                 if result_decision.action == ResilienceAction.REFLECT:
+                                    await self._note_evolution_signal(context, "reflect")
                                     reflection = await self._attempt_reflection(
                                         messages,
                                         result_decision.reason,
                                         before_model=lambda: self._raise_if_cancel_requested(context),
                                     )
                                     if reflection is None:
+                                        await self._note_evolution_signal(context, "terminate")
                                         terminate_requested = True
                                     else:
                                         controller.mark_reflection_used()
@@ -912,6 +1035,7 @@ class MultiClawAgent(ToolCallAgent):
                                         }
                                         reflect_requested = True
                                 elif result_decision.action == ResilienceAction.TERMINATE:
+                                    await self._note_evolution_signal(context, "terminate")
                                     terminate_requested = True
 
                             handled_tool_calls = True
@@ -1109,6 +1233,8 @@ class MultiClawAgent(ToolCallAgent):
         tools = self.registry.to_openai_schemas()
         controller = self._build_resilience_controller()
         max_rounds = self.settings.agent.max_tool_rounds
+        seen_skills = {name for name, _ in self.skill_manager.get_active_skill_prompts()}
+        await self._note_evolution_start(context)
 
         for _ in range(max_rounds):
             await self._raise_if_cancel_requested(context)
@@ -1135,6 +1261,7 @@ class MultiClawAgent(ToolCallAgent):
             if controller is not None:
                 call_decision = controller.observe_calls(normalized_calls)
                 if call_decision.action is ResilienceAction.TERMINATE:
+                    await self._note_evolution_signal(context, "terminate")
                     break
 
             messages.append(
@@ -1162,6 +1289,7 @@ class MultiClawAgent(ToolCallAgent):
                     )
                 )
                 await self.remember(context, outcome.observation.content, "tool_result")
+            await self._after_tool_calls_evolution(context, normalized_calls, messages, seen_skills)
 
         full_text = await self._generate_final_summary(
             messages,

@@ -226,16 +226,20 @@ mock 邮件模式只跳过 provider 调用，不返回验证码，因此适合�
 
 | 路径 | 方法 | 说明 |
 |---|---|---|
-| `/api/evolution/overview` | GET | 模式、待审阅数、生效产物数、当日搜索 Token 用量 |
+| `/api/evolution/overview` | GET | 模式、待审阅数、生效产物数、活跃锚点数、当日搜索 Token 用量 |
 | `/api/evolution/proposals` | GET | 提案列表，可用 `status` 过滤 |
-| `/api/evolution/proposals/{id}` | GET | 提案详情，含候选内容与验证报告 |
-| `/api/evolution/proposals/{id}/approve` | POST | 激活已验证提案；请求体 `expected_version` + `expected_digest`，不匹配返回 `409` |
+| `/api/evolution/proposals/{id}` | GET | 提案详情，含候选内容、unified diff 与验证报告 |
+| `/api/evolution/proposals/{id}/approve` | POST | 激活已验证提案并触发运行时刷新；请求体 `expected_version` + `expected_digest`，不匹配返回 `409` |
 | `/api/evolution/proposals/{id}/reject` | POST | 拒绝提案并进入 Regret Ledger；请求体 `expected_version` |
 | `/api/evolution/artifacts` | GET | 版本化产物列表，可用 `tier` 过滤 |
-| `/api/evolution/artifacts/{id}/rollback` | POST | 回滚当前生效版本并恢复前驱；请求体 `expected_version` |
+| `/api/evolution/artifacts/{id}/rollback` | POST | 回滚当前生效版本、恢复前驱并触发运行时刷新；请求体 `expected_version` |
 | `/api/evolution/experiences` | GET | Tier 2 经验列表（未启用 `tier2` 时为空） |
 | `/api/evolution/experiences` | POST | 添加用户偏好（仅 `preference`；`verified_lesson` 只能由有完成态证据 Run 的系统反思写入） |
 | `/api/evolution/experiences/{id}/retire` | POST | 淘汰经验；请求体 `expected_version` |
+| `/api/evolution/anchors` | GET | 回归评估锚点列表，可用 `status` 过滤 |
+| `/api/evolution/anchors` | POST | 注册人工维护的黄金回归锚点（校验命令安全并脱敏任务摘要，支持绑定 `source_run_id`） |
+| `/api/evolution/anchors/{id}/retire` | POST | 淘汰指定回归锚点 |
+| `/api/evolution/params/specs` | GET | 返回 Tier 3a 白名单参数名、所属域、允许范围及当前值 |
 | `/api/evolution/params/proposals` | POST | 提交 Tier 3a 参数候选（`trace_id`、`params`、`rationale`）；仅白名单整数参数且范围校验；须通过外部基准的双基线门槛才进入 `verified`，且只能人工批准 |
 
 ## Secret：`/api/secrets`

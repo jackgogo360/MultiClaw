@@ -13,7 +13,26 @@ TARGET_KEY = "harness_params"
 PARAM_SPECS: dict[str, tuple[str, str, int, int]] = {
     "no_progress_repeat_limit": ("agent", "no_progress_repeat_limit", 2, 10),
     "reflection_max_attempts": ("agent", "reflection_max_attempts", 0, 3),
+    "recent_turns": ("memory", "recent_turns", 1, 10),
+    "context_response_reserve_tokens": ("memory", "context_response_reserve_tokens", 1024, 16384),
+    "max_step_attempts": ("planning", "max_step_attempts", 1, 5),
+    "max_revisions": ("planning", "max_revisions", 0, 10),
 }
+
+
+def param_specs_metadata(settings: Any | None = None) -> list[dict[str, Any]]:
+    """Return UI-friendly metadata for all whitelisted Tier 3a parameters."""
+    specs: list[dict[str, Any]] = []
+    for key, (section, attribute, low, high) in PARAM_SPECS.items():
+        current = getattr(getattr(settings, section, None), attribute, None) if settings is not None else None
+        specs.append({
+            "key": key,
+            "section": section,
+            "min": low,
+            "max": high,
+            "current": current,
+        })
+    return specs
 
 
 def validate_params(params: Any) -> dict[str, int]:

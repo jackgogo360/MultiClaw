@@ -500,10 +500,11 @@ stateDiagram-v2
 
 ## 附录：实现状态与已知限制
 
-- Phase 0–4 已实现；默认关闭，`allowed_tiers` 默认仅 `tier1`。
-- Tier 3a 当前只开放两个白名单参数（`no_progress_repeat_limit`、`reflection_max_attempts`），由 `evolution/harness_params.py` 校验并在运行时创建时以设置副本方式应用；压缩比例与规划分类提示尚未纳入白名单。
-- Tier 3a 的验证依赖外部注入的 `BenchmarkRunner`（`evolution/benchmark.py`，双基线门槛：不低于 v0 且不低于当前激活版本）；仓库内未提供真实基准实现，未配置时提案进入 `failed`。Tier 3a 永不自动批准。
-- 激活的 Skill/参数在运行时创建时冻结快照，新版本在运行时重建后生效，而非逐 Run 生效。
-- 尚无真实 `ReplayRunner` 实现，无回放时验证级别最高为 L1（人工批准）；Trace 的 `artifact_bundle_digest` 仍为占位值 `unversioned`。
-- Proposer 的 LLM 调用未计入 `tenant_usage`；Tier 2 的反思为确定性的“失败后恢复”规则，尚无 LLM Reflect/Curate。
-- 前端 lint/build 因沙箱无法安装 npm 依赖而未在本环境验证。
+- Phase 0–4 与 P0/P1 闭环增强已实现；默认关闭，`allowed_tiers` 默认仅 `tier1`。
+- 已在服务启动时自动注入沙箱驱动的 `SandboxReplayRunner` 与 `SandboxBenchmarkRunner`（`evolution/runners.py`），在无网络 `staging_snapshot` 中执行受校验的黄金回归锚点命令；若无 `source_run_id` 对应的失败命令锚点，失败回放维持 `hard=False`（最高 L1 人工批准），但仍运行既有回归锚点以拦截退化。
+- 审批激活与回滚（含后验连续失败自动退役）通过 `RuntimePool.invalidate_tenant` 刷新租户运行时：空闲立即淘汰，运行中则标记陈旧并在空闲后的下次 `acquire` 重建生效。
+- 在线 Agent 循环已接入 `SkillManager.process_files` 路径触发、`artifact_bundle_digest` 与产物/信号持久化归因（`evolution_run_links`）、失败工具序列与真实 `online_tokens`/`round_count` 采样，以及异常成本与韧性干预归档。
+- Proposer 已具备脱敏工具失败详情、现有 Skill 摘要、Regret 原因、合并提示与 `unified_diff` 输出，并通过 `record_tenant_usage` 将 `rsi_diagnose` / `rsi_reflect` 消耗计入 `tenant_usage`；服务启动与周期维护自动回收超时提案、过期 Tier 2 经验与残留 `.evolution-workspaces`。
+- Tier 2 支持中英文双字符检索分词、持久化跨进程经验归因与基于 `reflect_generate` 的有界 LLM 增量策展（仍受 `evidence_run_id` 完成态约束）。
+- Tier 3a 开放了 `agent` / `memory` / `planning` 六项整数白名单参数及前端控制台；由于 `SandboxBenchmarkRunner` 执行的是确定性锚点命令而非完整多轮 LLM 模拟，参数自身对命令基准分数呈中性（需外置 Agent 基准套件方可区分参数收益，故 Tier 3a 仍保持双基线门禁且永不自动批准）。
+- 前端审阅 UI 已覆盖 diff 展示、Tier 3a 参数提案与审查、Tier 2 经验管理与黄金锚点管理，`npm run lint`、`npm run build` 及静态资源打包已验证通过。

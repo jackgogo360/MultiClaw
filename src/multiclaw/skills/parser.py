@@ -144,7 +144,7 @@ def _parse_yaml_simple(yaml_str: str) -> dict[str, Any]:
                 else:
                     _flush_dict()
                     if item_content:
-                        current_list.append(item_content)
+                        current_list.append(item_content.strip("'\""))
             continue
 
         if indent >= 2 and current_dict is not None and ":" in stripped:

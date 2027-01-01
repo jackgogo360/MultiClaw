@@ -1,6 +1,7 @@
 """Versioned artifact registry with CAS state transitions (tenant/workspace scoped)."""
 from __future__ import annotations
 
+import hashlib
 import json
 import time
 from typing import Any
@@ -9,13 +10,19 @@ from uuid import uuid4
 from sqlalchemy import func, insert, select, update
 
 from multiclaw.evolution.errors import EvolutionConflict, EvolutionNotFound
+from multiclaw.security.redaction import redact
 from multiclaw.storage.schema import (
-    evolution_artifacts as art, evolution_eval_anchors as anchors,
-    evolution_proposals as prop, evolution_traces as traces, evolution_verifications as ver,
+    agent_runs, evolution_artifacts as art, evolution_eval_anchors as anchors,
+    evolution_proposals as prop, evolution_run_links as links, evolution_traces as traces,
+    evolution_verifications as ver,
 )
 from multiclaw.tenancy.context import TenantContext
 
 ACTIVE_SLOT = "A"
+# An active artifact is retired once it has >= N attributed failures and a Laplace-smoothed
+# success rate below the threshold (mirrors Tier 2 experience pruning).
+AUTO_RETIRE_MIN_FAILURES = 3
+AUTO_RETIRE_MAX_UTILITY = 0.3
 
 
 def _now() -> int:
@@ -150,7 +157,7 @@ class ArtifactRegistry:
         return [{"anchor_id": r["anchor_id"], "task_digest": r["task_digest"],
                  "task_prompt": r["task_prompt_redacted"], "verifier_command": r["verifier_command"],
                  "expected_contract": json.loads(r["expected_contract_json"]),
-                 "domain_tag": r["domain_tag"]} for r in rows]
+                 "domain_tag": r["domain_tag"], "source_run_id": r["source_run_id"]} for r in rows]
 
     # ---- artifacts ----------------------------------------------------
     async def activate(self, context: TenantContext, proposal_id: str, *, expected_version: int,
@@ -233,10 +240,127 @@ class ArtifactRegistry:
                     status="rolled_back", version=prop.c.version + 1, updated_at=now))
         return await self.get_artifact(context, artifact_id)
 
-    async def record_outcome(self, context: TenantContext, artifact_ids: list[str], *, success: bool) -> None:
+    async def record_outcome(self, context: TenantContext, artifact_ids: list[str], *, success: bool,
+                             retire_min_failures: int = AUTO_RETIRE_MIN_FAILURES) -> list[str]:
+        """Attribute a run outcome to the artifacts it used; auto-retire persistent losers.
+
+        Returns the ids of artifacts retired by this call; retirement is visible in the
+        review UI and can be undone by approving a new proposal.
+        """
         if not artifact_ids:
-            return
+            return []
         column = art.c.post_activation_successes if success else art.c.post_activation_failures
+        retired: list[str] = []
+        now = _now()
         async with self._db.write_transaction() as conn:
-            await conn.execute(update(art).where(*_scope(art, context), art.c.artifact_id.in_(artifact_ids))
+            await conn.execute(update(art).where(*_scope(art, context), art.c.artifact_id.in_(artifact_ids),
+                                                 art.c.status == "active")
                                .values({column.key: column + 1, "hit_count": art.c.hit_count + 1}))
+            if success:
+                return []
+            rows = (await conn.execute(select(art).where(*_scope(art, context), art.c.artifact_id.in_(artifact_ids),
+                                                         art.c.status == "active"))).mappings().all()
+            for row in rows:
+                s, f = row["post_activation_successes"], row["post_activation_failures"]
+                if f >= retire_min_failures and (s + 1) / (s + f + 2) < AUTO_RETIRE_MAX_UTILITY:
+                    await conn.execute(update(art).where(art.c.artifact_id == row["artifact_id"],
+                                                         art.c.status == "active").values(
+                        status="retired", active_slot=None, retired_at=now, version=art.c.version + 1))
+                    retired.append(row["artifact_id"])
+        return retired
+
+    # ---- run links (persisted per-run attribution) ----------------------
+    async def add_run_links(self, context: TenantContext, kind: str, ref_ids: list[str]) -> None:
+        if context.run_id is None or not ref_ids:
+            return
+        async with self._db.write_transaction() as conn:
+            existing = {r[0] for r in (await conn.execute(select(links.c.ref_id).where(
+                *_scope(links, context), links.c.run_id == context.run_id, links.c.ref_kind == kind))).all()}
+            now = _now()
+            for ref_id in dict.fromkeys(ref_ids):
+                if ref_id in existing:
+                    continue
+                await conn.execute(insert(links).values(
+                    link_id=str(uuid4()), tenant_id=context.tenant_id, workspace_id=context.workspace_id,
+                    run_id=context.run_id, ref_kind=kind, ref_id=str(ref_id)[:80], created_at=now))
+
+    async def run_links(self, context: TenantContext, run_id: str) -> dict[str, list[str]]:
+        async with self._db.connect() as conn:
+            rows = (await conn.execute(select(links.c.ref_kind, links.c.ref_id).where(
+                *_scope(links, context), links.c.run_id == run_id).order_by(links.c.created_at))).all()
+        grouped: dict[str, list[str]] = {}
+        for kind, ref_id in rows:
+            grouped.setdefault(kind, []).append(ref_id)
+        return grouped
+
+    # ---- eval anchors (human-owned TCB input) ----------------------------
+    async def add_anchor(self, context: TenantContext, *, task_prompt: str, verifier_command: str,
+                         domain_tag: str = "general", source_run_id: str | None = None,
+                         expected_contract: dict[str, Any] | None = None) -> dict[str, Any]:
+        prompt_redacted = str(redact(task_prompt)).strip()
+        if not prompt_redacted:
+            raise EvolutionConflict("task_prompt must not be empty")
+        digest = "sha256:" + hashlib.sha256(f"{prompt_redacted}\n{verifier_command}".encode()).hexdigest()
+        anchor_id = str(uuid4())
+        async with self._db.write_transaction() as conn:
+            if source_run_id:
+                run_row = (await conn.execute(select(agent_runs.c.run_id).where(
+                    *_scope(agent_runs, context), agent_runs.c.run_id == source_run_id))).first()
+                if run_row is None:
+                    raise EvolutionNotFound("source run not found")
+            dup = (await conn.execute(select(anchors.c.anchor_id).where(
+                *_scope(anchors, context), anchors.c.task_digest == digest))).first()
+            if dup is not None:
+                raise EvolutionConflict("identical anchor already exists")
+            await conn.execute(insert(anchors).values(
+                anchor_id=anchor_id, tenant_id=context.tenant_id, workspace_id=context.workspace_id,
+                source_run_id=source_run_id, task_digest=digest, task_prompt_redacted=prompt_redacted,
+                verifier_command=verifier_command, expected_contract_json=json.dumps(expected_contract or {}),
+                domain_tag=domain_tag[:48] or "general", status="active", created_at=_now()))
+        return await self.get_anchor(context, anchor_id)
+
+    async def get_anchor(self, context: TenantContext, anchor_id: str) -> dict[str, Any]:
+        async with self._db.connect() as conn:
+            row = (await conn.execute(select(anchors).where(*_scope(anchors, context),
+                                                            anchors.c.anchor_id == anchor_id))).mappings().first()
+        if row is None:
+            raise EvolutionNotFound("anchor not found")
+        return _public_anchor(row)
+
+    async def list_anchors(self, context: TenantContext, status: str | None = None) -> list[dict[str, Any]]:
+        query = select(anchors).where(*_scope(anchors, context))
+        if status:
+            query = query.where(anchors.c.status == status)
+        async with self._db.connect() as conn:
+            rows = (await conn.execute(query.order_by(anchors.c.created_at.desc()).limit(200))).mappings().all()
+        return [_public_anchor(r) for r in rows]
+
+    async def retire_anchor(self, context: TenantContext, anchor_id: str) -> dict[str, Any]:
+        async with self._db.write_transaction() as conn:
+            result = await conn.execute(update(anchors).where(
+                *_scope(anchors, context), anchors.c.anchor_id == anchor_id, anchors.c.status == "active"
+            ).values(status="retired"))
+            if result.rowcount != 1:
+                if (await conn.execute(select(anchors.c.anchor_id).where(
+                        *_scope(anchors, context), anchors.c.anchor_id == anchor_id))).first() is None:
+                    raise EvolutionNotFound("anchor not found")
+                raise EvolutionConflict("anchor already retired")
+        return await self.get_anchor(context, anchor_id)
+
+    # ---- crash recovery ----------------------------------------------------
+    async def fail_stale_proposals(self, *, older_than_ms: int) -> int:
+        """Mark proposals stuck in draft/verifying (e.g. after a crash) as failed, across tenants."""
+        cutoff = _now() - older_than_ms
+        async with self._db.write_transaction() as conn:
+            result = await conn.execute(update(prop).where(
+                prop.c.status.in_(("draft", "verifying")), prop.c.updated_at < cutoff
+            ).values(status="failed", version=prop.c.version + 1, updated_at=_now()))
+        return result.rowcount or 0
+
+
+def _public_anchor(row: Any) -> dict[str, Any]:
+    return {"anchor_id": row["anchor_id"], "task_digest": row["task_digest"],
+            "task_prompt": row["task_prompt_redacted"], "verifier_command": row["verifier_command"],
+            "expected_contract": json.loads(row["expected_contract_json"] or "{}"),
+            "domain_tag": row["domain_tag"], "status": row["status"], "source_run_id": row["source_run_id"],
+            "created_at": row["created_at"]}

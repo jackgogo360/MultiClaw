@@ -126,6 +126,7 @@ class TenantRuntime:
     checkpointed_awaiting_user_run_count: int = 0
     active_executing_run_count: int = 0
     active_tool_execution_count: int = 0
+    evolution_stale: bool = field(default=False, init=False, repr=False)
     _available: bool = field(default=True, init=False, repr=False)
     _close_complete: bool = field(default=False, init=False, repr=False)
     _close_lock: asyncio.Lock = field(default_factory=asyncio.Lock, init=False, repr=False)

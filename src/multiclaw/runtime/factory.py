@@ -177,25 +177,32 @@ class RuntimeFactory:
             readiness = sandbox_controller.finalize_readiness()
             scheduler = self._build_scheduler(event_bus)
             scheduler.event_router = event_router
-            router = self._build_router(context)
+            overrides = await self._harness_overrides(context)
+            effective_settings = self.settings
+            if overrides:
+                from multiclaw.evolution.harness_params import apply_params
+                try:
+                    effective_settings = apply_params(self.settings, overrides)
+                except Exception as error:
+                    logger.warning("harness params rejected error_type=%s", type(error).__name__)
+            router = self._build_router(context, settings=effective_settings)
             self._register_delegation(registry, scheduler, router, event_router)
             plan_generator = PlanGenerator(
                 router,
-                default_model=self.settings.llm.default_model,
-                generation_model=self.settings.planning.generation_model,
+                default_model=effective_settings.llm.default_model,
+                generation_model=effective_settings.planning.generation_model,
             )
             planning_policy = PlanningPolicy(
                 router,
-                default_model=self.settings.llm.default_model,
-                classification_model=self.settings.planning.classification_model,
-                enabled=self.settings.planning.enabled,
+                default_model=effective_settings.llm.default_model,
+                classification_model=effective_settings.planning.classification_model,
+                enabled=effective_settings.planning.enabled,
             )
             planning_service = PlanningService(
                 self.database,
-                settings=self.settings,
+                settings=effective_settings,
                 generator=plan_generator,
             )
-            overrides = await self._harness_overrides(context)
             extra = {"harness_overrides": overrides} if overrides else {}
             agent = self._build_agent(
                 registry,
@@ -398,6 +405,9 @@ class RuntimeFactory:
         provider = getattr(self, "evolution_experiences", None)
         if provider is not None:
             agent.context_builder.experience_provider = provider
+        tracker = getattr(self, "evolution_service", None) or provider
+        if tracker is not None:
+            agent.evolution_tracker = tracker
         return agent
 
     async def _harness_overrides(self, context: TenantContext) -> dict[str, int]:
@@ -419,9 +429,11 @@ class RuntimeFactory:
         except Exception as error:
             logger.warning("evolution snapshot failed error_type=%s", type(error).__name__)
 
-    def _build_router(self, context: TenantContext) -> ModelRouter:
+    def _build_router(self, context: TenantContext, *, settings: Settings | None = None) -> ModelRouter:
+        effective = settings or self.settings
+
         async def credential_resolver(provider_name: str) -> ResolvedCredentials:
-            provider_config = self.settings.llm.providers.get(provider_name, {})
+            provider_config = effective.llm.providers.get(provider_name, {})
             base_url = provider_config.get("base_url", "")
             api_key = provider_config.get("api_key", "")
             if self.secret_resolver is None:
@@ -441,8 +453,8 @@ class RuntimeFactory:
             )
 
         return InferenceRouter(
-            ModelRouter(self.settings, credential_resolver=credential_resolver),
-            settings=self.settings,
+            ModelRouter(effective, credential_resolver=credential_resolver),
+            settings=effective,
             workspace_root=self.workspace_resolver.resolve(context),
         )
 

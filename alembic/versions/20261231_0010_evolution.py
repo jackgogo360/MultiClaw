@@ -153,6 +153,15 @@ def define_tables(metadata, uuid_type, payload_type):
         Column("created_at", BigInteger, nullable=False),
         UniqueConstraint("tenant_id", "workspace_id", "task_digest"), workspace_fk(),
         CheckConstraint("status IN ('active','retired')", name="anchor_status"))
+    run_links = Table("evolution_run_links", metadata,
+        Column("link_id", uuid_type, primary_key=True), *scope(),
+        Column("run_id", uuid_type, nullable=False),
+        # experience | artifact | bundle | signal
+        Column("ref_kind", String(16), nullable=False),
+        Column("ref_id", String(80), nullable=False),
+        Column("created_at", BigInteger, nullable=False),
+        UniqueConstraint("tenant_id", "workspace_id", "run_id", "ref_kind", "ref_id"), workspace_fk(),
+        CheckConstraint("ref_kind IN ('experience','artifact','bundle','signal')", name="run_link_kind"))
     Index("ix_evolution_traces_signature", traces.c.tenant_id, traces.c.workspace_id,
           traces.c.failure_signature, traces.c.created_at)
     Index("ix_evolution_traces_run", traces.c.tenant_id, traces.c.workspace_id, traces.c.run_id)
@@ -164,7 +173,8 @@ def define_tables(metadata, uuid_type, payload_type):
           verifications.c.workspace_id, verifications.c.proposal_id)
     Index("ix_evolution_experiences_trigger", experiences.c.tenant_id, experiences.c.workspace_id,
           experiences.c.trigger_signature)
-    return {t.name: t for t in (traces, proposals, verifications, artifacts, experiences, anchors)}
+    Index("ix_evolution_run_links_run", run_links.c.tenant_id, run_links.c.workspace_id, run_links.c.run_id)
+    return {t.name: t for t in (traces, proposals, verifications, artifacts, experiences, anchors, run_links)}
 
 
 def _tables():
