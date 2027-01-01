@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import shutil
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import AsyncIterator
@@ -62,3 +63,24 @@ async def staging_snapshot(workspace_root: Path, tenant_root: Path, proposal_id:
         yield target
     finally:
         await asyncio.to_thread(shutil.rmtree, target, ignore_errors=True)
+
+
+def cleanup_stale_staging(workspaces_base: Path, *, older_than_seconds: float = 3600.0) -> int:
+    """Remove abandoned staging snapshot directories left behind after a crash."""
+    if not workspaces_base.is_dir():
+        return 0
+    cutoff = time.time() - older_than_seconds
+    removed = 0
+    for storage in workspaces_base.glob(f"*/{STAGING_DIR}"):
+        if storage.is_symlink() or not storage.is_dir():
+            continue
+        for entry in list(storage.iterdir()):
+            if entry.is_symlink() or not entry.is_dir():
+                continue
+            try:
+                if entry.stat().st_mtime < cutoff:
+                    shutil.rmtree(entry, ignore_errors=True)
+                    removed += 1
+            except OSError:
+                continue
+    return removed

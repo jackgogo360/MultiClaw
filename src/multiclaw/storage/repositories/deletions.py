@@ -652,10 +652,10 @@ class DeletionJobRepository(_ScopedDeletionRepository):
 
         from multiclaw.storage.schema import (
             evolution_artifacts, evolution_eval_anchors, evolution_experiences,
-            evolution_proposals, evolution_traces, evolution_verifications,
+            evolution_proposals, evolution_run_links, evolution_traces, evolution_verifications,
         )
         for table in (evolution_verifications, evolution_artifacts, evolution_proposals,
-                      evolution_experiences, evolution_eval_anchors, evolution_traces):
+                      evolution_experiences, evolution_eval_anchors, evolution_run_links, evolution_traces):
             await self._conn.execute(delete(table).where(table.c.tenant_id == scoped_tenant_id))
 
         from multiclaw.storage.schema import agent_jobs, agent_teams, agent_team_members, agent_team_tasks, agent_team_messages

@@ -124,15 +124,23 @@ class EvidenceGate:
         repeats = self._settings.replay_repeats
         failure = await self._replay.replay_failure(content, repeats=repeats)
         report.replay_runs, report.replay_passes = failure.runs, failure.passes
+        selected = anchors[: self._settings.max_regression_anchors]
         if not failure.hard:
             report.warnings.append("replay has no objective verifier: manual approval required")
+            if selected:
+                report.regression_total = len(selected)
+                for anchor in selected:
+                    outcome = await self._replay.replay_anchor(content, anchor)
+                    report.regression_passes += int(outcome.passes >= outcome.runs > 0 and outcome.hard)
+                if report.regression_passes < report.regression_total:
+                    report.passed = False
+                    report.reasons.append("regression on golden anchors")
             return report
         if failure.runs < 1 or failure.passes < failure.runs:
             report.passed = False
             report.reasons.append("failure not reproducibly repaired")
             return report
 
-        selected = anchors[: self._settings.max_regression_anchors]
         base_failure = await self._replay.replay_failure(base_content, repeats=repeats)
         candidate_tokens = [failure.tokens_avg]
         baseline_tokens = [base_failure.tokens_avg]

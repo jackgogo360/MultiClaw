@@ -535,6 +535,8 @@ async def lifespan(app: FastAPI):
     trigger_task: asyncio.Task | None = None
     collaboration = None
     evolution = None
+    evolution_stop = asyncio.Event()
+    evolution_task: asyncio.Task | None = None
     collaboration_stop = asyncio.Event()
     collaboration_task = None
     try:
@@ -559,22 +561,60 @@ async def lifespan(app: FastAPI):
         app.state.collaboration = None
         app.state.evolution = None
         if getattr(getattr(runtime_factory.settings, "evolution", None), "enabled", False):
-            from multiclaw.evolution.service import EvolutionService
-            from multiclaw.workflow.coordinator import WorkflowCoordinator
             from multiclaw.evolution.facade import EvolutionReadFacade
             from multiclaw.evolution.llm import router_generate
             from multiclaw.evolution.proposer import SkillProposer
+            from multiclaw.evolution.runners import SandboxBenchmarkRunner, SandboxReplayRunner
+            from multiclaw.evolution.service import EvolutionService
+            from multiclaw.workflow.coordinator import WorkflowCoordinator
+
             evolution_settings = runtime_factory.settings.evolution
+            sandbox_factory = getattr(runtime_factory, "_sandbox_controller_factory", None)
+            replay_runner = SandboxReplayRunner(
+                runtime_factory.settings,
+                runtime_factory.workspace_resolver,
+                sandbox_factory=sandbox_factory,
+            )
+            benchmark_runner = SandboxBenchmarkRunner(
+                runtime_factory.settings,
+                runtime_factory.workspace_resolver,
+                sandbox_factory=sandbox_factory,
+            )
             evolution = EvolutionService(
-                runtime_factory.database, evolution_settings,
+                runtime_factory.database,
+                evolution_settings,
                 proposer=SkillProposer(router_generate(runtime_factory, runtime_factory.settings))
                 if evolution_settings.mode != "observe_only" else None,
-                workspace_resolver=runtime_factory.workspace_resolver)
+                replay=replay_runner,
+                workspace_resolver=runtime_factory.workspace_resolver,
+                benchmark=benchmark_runner,
+                on_artifacts_changed=runtime_pool.invalidate_tenant,
+                reflect_generate=router_generate(
+                    runtime_factory, runtime_factory.settings, purpose="rsi_reflect"
+                )
+                if evolution_settings.mode != "observe_only" else None,
+                max_run_tokens=runtime_factory.settings.runtime.max_run_tokens,
+            )
+            await evolution.recover_stale()
             runtime_factory.evolution_facade = EvolutionReadFacade(evolution.registry, evolution_settings)
             runtime_factory.evolution_experiences = evolution if evolution.tier2_enabled else None
+            runtime_factory.evolution_service = evolution
             runtime_pool.evolution = evolution
             app.state.evolution = evolution
             WorkflowCoordinator.terminal_observer = evolution.on_run_terminal
+
+            async def evolution_maintenance_loop() -> None:
+                while not evolution_stop.is_set():
+                    try:
+                        await asyncio.wait_for(evolution_stop.wait(), timeout=21600.0)
+                        break
+                    except asyncio.TimeoutError:
+                        try:
+                            await evolution.recover_stale()
+                        except Exception as error:
+                            logger.warning("evolution maintenance failed error_type=%s", type(error).__name__)
+
+            evolution_task = asyncio.create_task(evolution_maintenance_loop())
         if getattr(getattr(runtime_factory.settings, "collaboration", None), "enabled", False):
             from multiclaw.collaboration.execution import AgentJobExecutor
             from multiclaw.collaboration.service import CollaborationService
@@ -757,10 +797,13 @@ async def lifespan(app: FastAPI):
             collaboration_stop.set()
             if collaboration is not None:
                 await collaboration.close()
+            evolution_stop.set()
             if evolution is not None:
                 from multiclaw.workflow.coordinator import WorkflowCoordinator
                 WorkflowCoordinator.terminal_observer = None
                 await evolution.close()
+            if evolution_task is not None:
+                await evolution_task
             if collaboration_task is not None:
                 await collaboration_task
             if recovery_stop is not None:
@@ -813,10 +856,16 @@ async def lifespan(app: FastAPI):
     finally:
         primary: BaseException | None = None
 
+        evolution_stop.set()
         if evolution is not None:
             from multiclaw.workflow.coordinator import WorkflowCoordinator
             WorkflowCoordinator.terminal_observer = None
             await evolution.close()
+        if evolution_task is not None:
+            try:
+                await evolution_task
+            except BaseException as error:
+                primary = error
         collaboration_stop.set()
         if collaboration is not None:
             try:

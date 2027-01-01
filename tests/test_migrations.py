@@ -18,7 +18,7 @@ from multiclaw.storage.schema import metadata
 
 EVOLUTION_TABLES = {
     "evolution_traces", "evolution_proposals", "evolution_verifications",
-    "evolution_artifacts", "evolution_experiences", "evolution_eval_anchors",
+    "evolution_artifacts", "evolution_experiences", "evolution_eval_anchors", "evolution_run_links",
 }
 
 EXPECTED_BASELINE_TABLES = {

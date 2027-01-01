@@ -278,6 +278,46 @@ def _daily_usage_id(context: TenantContext) -> str:
     return str(uuid5(NAMESPACE_URL, "multiclaw:tenant-usage:" + scope))
 
 
+async def record_tenant_usage(
+    database: Any,
+    context: TenantContext,
+    *,
+    tokens: int,
+    purpose: str = "run",
+) -> None:
+    """Persist offline/auxiliary inference tokens (e.g. ``rsi_diagnose``) to ``tenant_usage``."""
+    if database is None or tokens <= 0:
+        return
+    daily_id = _daily_usage_id(context)
+    async with database.write_transaction() as connection:
+        repository = MemoryRepository(connection, context, database.dialect)
+        result = await connection.execute(
+            select(memory_entries.c.metadata_json).where(
+                memory_entries.c.tenant_id == context.tenant_id,
+                memory_entries.c.workspace_id == context.workspace_id,
+                memory_entries.c.session_id.is_(None),
+                memory_entries.c.id == daily_id,
+            )
+        )
+        existing_raw = result.scalar_one_or_none()
+        existing = json.loads(existing_raw) if existing_raw else {}
+        daily_total = int(existing.get("total_tokens", 0) or 0) + tokens
+        purposes = dict(existing.get("purpose_tokens") or {})
+        purposes[purpose] = int(purposes.get(purpose, 0) or 0) + tokens
+        await repository.save(
+            MemoryEntry(
+                id=daily_id,
+                content="Tenant daily inference usage",
+                type="tenant_usage",
+                metadata={
+                    "date": datetime.now(UTC).date().isoformat(),
+                    "total_tokens": daily_total,
+                    "purpose_tokens": purposes,
+                },
+            )
+        )
+
+
 @contextmanager
 def inference_scope(context: TenantContext, *, settings: Any, database=None, workspace_root=None):
     existing = current_inference_budget()
