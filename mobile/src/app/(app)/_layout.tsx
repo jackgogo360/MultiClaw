@@ -19,6 +19,8 @@ export default function AppLayout() {
       <Stack.Screen name="knowledge/index" options={{ title: "知识库" }} />
       <Stack.Screen name="settings/index" options={{ title: "设置" }} />
       <Stack.Screen name="settings/notifications" options={{ title: "推送通知" }} />
+      <Stack.Screen name="alerts/index" options={{ title: "主动收件箱" }} />
+      <Stack.Screen name="alerts/[alertId]" options={{ title: "主动提醒" }} />
     </Stack>
   );
 }

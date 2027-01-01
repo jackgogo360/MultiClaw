@@ -6,11 +6,12 @@ import { Pressable, RefreshControl, StyleSheet, Text, View } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Banner, Field, textStyles } from "@/components/ui";
 import { useClient } from "@/stores/auth";
-import { colors, spacing } from "@/theme";
+import { colors, radius, spacing } from "@/theme";
 
 export default function Sessions() {
   const client = useClient();
   const [sessions, setSessions] = useState<Session[]>([]);
+  const [unreadAlerts, setUnreadAlerts] = useState(0);
   const [query, setQuery] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -18,7 +19,14 @@ export default function Sessions() {
   const load = useCallback(async () => {
     setRefreshing(true);
     try {
-      setSessions(await client.sessions.list());
+      const [sessionList, alertRes] = await Promise.all([
+        client.sessions.list(),
+        client.heartbeat.listAlerts("unread", 1).catch(() => null),
+      ]);
+      setSessions(sessionList);
+      if (alertRes) {
+        setUnreadAlerts(alertRes.unread_count);
+      }
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "加载失败");
@@ -61,8 +69,18 @@ export default function Sessions() {
           ),
         }}
       />
-      <View style={{ padding: spacing.md }}>
+      <View style={{ padding: spacing.md, gap: spacing.sm }}>
         <Field value={query} onChangeText={setQuery} placeholder="搜索会话" autoCapitalize="none" />
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => router.push("/alerts")}
+          style={({ pressed }) => [styles.inboxLink, pressed && { opacity: 0.8 }]}
+        >
+          <Text style={styles.inboxTitle}>主动收件箱</Text>
+          <Text style={unreadAlerts > 0 ? styles.inboxBadge : textStyles.muted}>
+            {unreadAlerts > 0 ? `${unreadAlerts} 条未读` : "查看晨报与提醒"}
+          </Text>
+        </Pressable>
       </View>
       {error ? <Banner tone="error" text={error} onDismiss={() => setError(null)} /> : null}
       <FlashList
@@ -89,6 +107,19 @@ export default function Sessions() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   headerAction: { color: colors.accent, fontSize: 16 },
+  inboxLink: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  inboxTitle: { color: colors.foreground, fontSize: 14, fontWeight: "600" },
+  inboxBadge: { color: colors.accent, fontSize: 12, fontWeight: "700" },
   row: { paddingHorizontal: spacing.lg, paddingVertical: spacing.md, borderBottomWidth: 1, borderBottomColor: colors.border, gap: 2 },
   empty: { textAlign: "center", marginTop: spacing.xl },
 });

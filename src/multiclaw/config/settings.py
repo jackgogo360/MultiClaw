@@ -226,10 +226,43 @@ class GovernanceSettings(BaseModel):
         )
 
 
+class ComputerUseSettings(BaseModel):
+    enabled: bool = False
+    mode: Literal["browser", "desktop"] = "browser"
+    desktop_enabled: bool = False
+    backend: Literal["container"] = "container"
+    container_image: str = "multiclaw-computer:latest"
+    browser_executable_path: str | None = None
+    viewport_width: int = Field(default=1280, ge=640, le=3840)
+    viewport_height: int = Field(default=800, ge=480, le=2160)
+    idle_ttl_seconds: int = Field(default=600, ge=30, le=3600)
+    max_sessions_per_tenant: int = Field(default=2, ge=1, le=10)
+    max_live_screenshots_in_context: int = Field(default=3, ge=1, le=10)
+    max_actions_per_run: int = Field(default=40, ge=1, le=200)
+    max_artifact_bytes_per_workspace: int = Field(
+        default=256 * 1024 * 1024,
+        ge=1024 * 1024,
+        le=2 * 1024 * 1024 * 1024,
+    )
+    vision_tokens_per_image: int = Field(default=1400, ge=256, le=4096)
+    allowed_domains: list[str] = Field(default_factory=list)
+    blocked_domains: list[str] = Field(
+        default_factory=lambda: ["169.254.169.254", "localhost", "*.local"]
+    )
+    allow_private_networks: bool = False
+    allow_downloads: bool = True
+    max_download_bytes: int = Field(default=32 * 1024 * 1024, ge=1024, le=256 * 1024 * 1024)
+    desktop_container_memory: str = "1536m"
+    desktop_container_cpus: float = Field(default=1.5, ge=0.25, le=8.0)
+    desktop_container_pids_limit: int = Field(default=128, ge=32, le=512)
+    desktop_network_isolated: bool = True
+
+
 class ToolSettings(BaseModel):
     parallel_read_only_enabled: bool = False
     parallel_max_concurrency: int = Field(default=4, ge=1, le=16)
     web_fetch_allow_private_networks: bool = False
+    computer_use: ComputerUseSettings = Field(default_factory=ComputerUseSettings)
 
 
 class AgentSettings(BaseModel):
@@ -335,6 +368,34 @@ class ObservabilitySettings(BaseModel):
     service_name: str = "multiclaw"
 
 
+class IMGatewaySettings(BaseModel):
+    enabled: bool = False
+    max_gateways_per_tenant: int = Field(default=5, ge=1, le=50)
+    pairing_ttl_seconds: int = Field(default=600, ge=60, le=3600)
+    stream_edit_interval_ms: int = Field(default=1800, ge=500, le=10000)
+    approval_card_ttl_seconds: int = Field(default=900, ge=60, le=3600)
+    allowed_platforms: list[str] = Field(default_factory=lambda: ["feishu", "wecom", "slack"])
+
+    def model_post_init(self, __context: Any) -> None:
+        supported = {"feishu", "wecom", "slack"}
+        invalid = [item for item in self.allowed_platforms if item not in supported]
+        if invalid:
+            raise ValueError(f"unsupported IM platforms: {', '.join(invalid)}")
+
+
+class HeartbeatSettings(BaseModel):
+    enabled: bool = False
+    poll_interval_seconds: float = Field(default=30.0, ge=1.0, le=3600.0)
+    triage_model: str = ""
+    max_triage_tokens_per_run: int = Field(default=4000, ge=256, le=32000)
+    default_daily_token_budget: int = Field(default=30000, ge=1000, le=1000000)
+    default_cooldown_minutes: int = Field(default=360, ge=1, le=10080)
+    max_watches_per_tenant: int = Field(default=10, ge=1, le=100)
+    min_watch_interval_minutes: int = Field(default=30, ge=5, le=1440)
+    default_interval_minutes: int = Field(default=60, ge=5, le=1440)
+    default_max_notifications_per_day: int = Field(default=5, ge=1, le=50)
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="MULTICLAW_",
@@ -366,6 +427,8 @@ class Settings(BaseSettings):
     mcp: McpSettings = Field(default_factory=McpSettings)
     mobile: MobileSettings = Field(default_factory=MobileSettings)
     observability: ObservabilitySettings = Field(default_factory=ObservabilitySettings)
+    im: IMGatewaySettings = Field(default_factory=IMGatewaySettings)
+    heartbeat: HeartbeatSettings = Field(default_factory=HeartbeatSettings)
 
     def __init__(self, _config_file: str | None = None, **kwargs: Any):
         config_path = Path(_config_file) if _config_file else Path("multiclaw.toml")
@@ -476,4 +539,8 @@ class Settings(BaseSettings):
             result["mcp"] = data["mcp"]
         if "observability" in data:
             result["observability"] = data["observability"]
+        if "im" in data:
+            result["im"] = data["im"]
+        if "heartbeat" in data:
+            result["heartbeat"] = data["heartbeat"]
         return result

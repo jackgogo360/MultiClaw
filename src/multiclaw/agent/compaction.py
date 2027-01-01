@@ -10,6 +10,13 @@ import re
 import uuid
 
 from multiclaw.context import estimate_tokens
+from multiclaw.llm.multimodal import (
+    DEFAULT_VISION_TOKENS_PER_IMAGE,
+    count_live_images,
+    is_image_ref_block,
+    prune_image_refs,
+    scrub_image_payloads_for_token_estimate,
+)
 
 Summarizer = Callable[[list[dict]], Awaitable[str]]
 SUMMARY_PREFIX = "Earlier context summary:\n"
@@ -19,17 +26,63 @@ class ContextBudgetExceeded(ValueError):
     """The request cannot safely fit in the configured inference budget."""
 
 
-def estimate_request_tokens(messages: list[dict], tools: list[dict] | None = None) -> int:
-    """Include message envelopes, tool arguments, schemas, and protocol overhead.
+def estimate_request_tokens(
+    messages: list[dict],
+    tools: list[dict] | None = None,
+    *,
+    vision_tokens_per_image: int = DEFAULT_VISION_TOKENS_PER_IMAGE,
+) -> int:
+    """Include message envelopes, tool arguments, schemas, vision tokens, and protocol overhead.
 
     This is a deterministic estimate, not a provider-specific tokenizer. Escaping
     non-ASCII text avoids the severe undercount of character-only estimates.
     """
-    payload = json.dumps(messages, ensure_ascii=True, separators=(",", ":"))
-    tokens = estimate_tokens(payload) + 8 * len(messages) + 3
+    scrubbed = scrub_image_payloads_for_token_estimate(messages)
+    image_count = count_live_images(messages)
+    payload = json.dumps(scrubbed, ensure_ascii=True, separators=(",", ":"))
+    tokens = (
+        estimate_tokens(payload)
+        + 8 * len(messages)
+        + 3
+        + image_count * max(0, int(vision_tokens_per_image))
+    )
     if tools:
         tokens += estimate_tokens(json.dumps(tools, ensure_ascii=True, separators=(",", ":"))) + 16
     return tokens
+
+
+def _detach_image_refs_for_text_bounding(messages: list[dict]) -> dict[int, list[dict]]:
+    detached: dict[int, list[dict]] = {}
+    for msg in messages:
+        content = msg.get("content")
+        if not isinstance(content, list):
+            continue
+        images = [block for block in content if is_image_ref_block(block)]
+        if not images:
+            continue
+        detached[id(msg)] = images
+        text_parts = [
+            str(block.get("text", ""))
+            for block in content
+            if isinstance(block, dict) and block.get("type") == "text"
+        ]
+        msg["content"] = "\n".join(part for part in text_parts if part)
+    return detached
+
+
+def _reattach_image_refs(messages: list[dict], detached: dict[int, list[dict]]) -> None:
+    if not detached:
+        return
+    for msg in messages:
+        images = detached.get(id(msg))
+        if not images:
+            continue
+        text = str(msg.get("content") or "")
+        blocks: list[dict] = []
+        if text:
+            blocks.append({"type": "text", "text": text})
+        blocks.extend(images)
+        msg["content"] = blocks
 
 
 class ContextCompactor:
@@ -39,6 +92,9 @@ class ContextCompactor:
         response_reserve_tokens: int,
         workspace_root: str | Path | None = None,
         summarizer: Summarizer | None = None,
+        *,
+        max_live_images: int = 3,
+        vision_tokens_per_image: int = DEFAULT_VISION_TOKENS_PER_IMAGE,
     ) -> None:
         if context_window_limit <= 0 or not 0 <= response_reserve_tokens < context_window_limit:
             raise ValueError("Response reserve must be nonnegative and smaller than the context window")
@@ -46,14 +102,25 @@ class ContextCompactor:
         self.response_reserve_tokens = response_reserve_tokens
         self.workspace_root = Path(workspace_root).resolve() if workspace_root is not None else None
         self.summarizer = summarizer
+        self.max_live_images = max(1, int(max_live_images))
+        self.vision_tokens_per_image = max(0, int(vision_tokens_per_image))
 
     async def prepare(self, messages: list[dict], *, tools: list[dict] | None = None) -> list[dict]:
         """Return an independent, budgeted request; never mutate durable history."""
-        prepared = deepcopy(messages)
+        prepared = prune_image_refs(
+            deepcopy(messages),
+            max_live_images=self.max_live_images,
+        )
         groups = self._groups(prepared)
         budget = self.context_window_limit - self.response_reserve_tokens
+        detached_images = _detach_image_refs_for_text_bounding(prepared)
         self._bound_tool_results(prepared, budget)
-        if estimate_request_tokens(prepared, tools) <= budget:
+        _reattach_image_refs(prepared, detached_images)
+        if estimate_request_tokens(
+            prepared,
+            tools,
+            vision_tokens_per_image=self.vision_tokens_per_image,
+        ) <= budget:
             return prepared
 
         users = [index for index, m in enumerate(prepared) if m.get("role") == "user"]
@@ -62,11 +129,19 @@ class ContextCompactor:
             pinned.update((users[0], users[-1]))
         kept = set(pinned)
         minimum = self._select(prepared, kept)
-        if estimate_request_tokens(minimum, tools) > budget:
+        if estimate_request_tokens(
+            minimum,
+            tools,
+            vision_tokens_per_image=self.vision_tokens_per_image,
+        ) > budget:
             raise ContextBudgetExceeded("Required instructions, objective, and tool schemas exceed the context budget")
 
         # Reserve a bounded summary first, then retain the newest whole exchanges.
-        free = budget - estimate_request_tokens(minimum, tools)
+        free = budget - estimate_request_tokens(
+            minimum,
+            tools,
+            vision_tokens_per_image=self.vision_tokens_per_image,
+        )
         summary_reserve = min(256, max(32, free // 3)) if free >= 32 else free
         for group in reversed(groups):
             if any(index in pinned for index in group):
@@ -75,13 +150,24 @@ class ContextCompactor:
             if any(self._is_summary(prepared[index]) for index in group):
                 continue
             candidate = kept.union(group)
-            if estimate_request_tokens(self._select(prepared, candidate), tools) <= budget - summary_reserve:
+            if (
+                estimate_request_tokens(
+                    self._select(prepared, candidate),
+                    tools,
+                    vision_tokens_per_image=self.vision_tokens_per_image,
+                )
+                <= budget - summary_reserve
+            ):
                 kept = candidate
             else:
                 # Summarize the older prefix rather than retain disconnected history.
                 break
 
-        removed = [m for index, m in enumerate(prepared) if index not in kept]
+        removed = prune_image_refs(
+            [m for index, m in enumerate(prepared) if index not in kept],
+            max_live_images=0,
+            vision_enabled=False,
+        )
         retained = self._select(prepared, kept)
         if not removed:
             return retained

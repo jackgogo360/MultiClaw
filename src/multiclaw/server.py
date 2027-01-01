@@ -533,6 +533,8 @@ async def lifespan(app: FastAPI):
     auth_cleanup_task: asyncio.Task | None = None
     trigger_stop: asyncio.Event | None = None
     trigger_task: asyncio.Task | None = None
+    heartbeat_stop: asyncio.Event | None = None
+    heartbeat_task: asyncio.Task | None = None
     collaboration = None
     evolution = None
     evolution_stop = asyncio.Event()
@@ -553,6 +555,10 @@ async def lifespan(app: FastAPI):
         app.state.allowed_origins = allowed_origins
         app.state.database = runtime_factory.database
         app.state.runtime_pool = runtime_pool
+        app.state.computer_sessions = getattr(runtime_factory, "computer_session_manager", None) or getattr(
+            runtime_pool, "computer_sessions", None
+        )
+        app.state.computer_capabilities = getattr(runtime_factory, "last_computer_capability", None)
         from multiclaw.runtime.background import BackgroundRunManager
         app.state.background_runs = BackgroundRunManager(runtime_factory.database, runtime_factory.settings)
         runtime_pool.background_runs = app.state.background_runs
@@ -717,6 +723,72 @@ async def lifespan(app: FastAPI):
         )
         app.state.notification_dispatcher = notification_dispatcher
         app.state.trigger_scheduler = trigger_scheduler
+        from multiclaw.im.dispatcher import IMDispatcher
+        from multiclaw.im.providers import build_provider_registry
+        from multiclaw.im.worker import IMGatewayWorker
+
+        im_providers = build_provider_registry(
+            allow_private_networks=bool(
+                getattr(
+                    getattr(runtime_factory.settings, "tools", None),
+                    "web_fetch_allow_private_networks",
+                    False,
+                )
+            )
+        )
+        im_dispatcher = IMDispatcher(
+            database=runtime_factory.database,
+            settings=runtime_factory.settings,
+            runtime_pool=runtime_pool,
+            secret_keyring=getattr(app.state, "secret_keyring", None),
+            auth_signing_key=auth_runtime.signing_key,
+            background_runs=app.state.background_runs,
+            providers=im_providers,
+            recovery_worker=getattr(app.state, "recovery_worker", None),
+        )
+        im_worker = IMGatewayWorker(
+            database=runtime_factory.database,
+            settings=runtime_factory.settings,
+            dispatcher=im_dispatcher,
+            providers=im_providers,
+        )
+        runtime_pool.im = im_worker
+        app.state.im_providers = im_providers
+        app.state.im_dispatcher = im_dispatcher
+        app.state.im_worker = im_worker
+        if getattr(getattr(runtime_factory.settings, "im", None), "enabled", False):
+            await im_worker.start()
+
+        from multiclaw.heartbeat.dispatcher import ProactiveDispatcher
+        from multiclaw.heartbeat.worker import HeartbeatWorker
+        from multiclaw.tools.network_policy import NetworkPolicy
+
+        proactive_dispatcher = ProactiveDispatcher(
+            database=runtime_factory.database,
+            settings=runtime_factory.settings,
+            mobile_push=mobile_push,
+            notification_dispatcher=notification_dispatcher,
+            im_dispatcher=im_dispatcher,
+        )
+        heartbeat_worker = HeartbeatWorker(
+            database=runtime_factory.database,
+            settings=runtime_factory.settings,
+            workspace_resolver=runtime_factory.workspace_resolver,
+            secret_resolver=getattr(app.state, "secret_resolver", None),
+            dispatcher=proactive_dispatcher,
+            network_policy=NetworkPolicy(
+                allow_private_networks=bool(
+                    getattr(
+                        getattr(runtime_factory.settings, "tools", None),
+                        "web_fetch_allow_private_networks",
+                        False,
+                    )
+                )
+            ),
+        )
+        runtime_pool.heartbeat = heartbeat_worker
+        app.state.proactive_dispatcher = proactive_dispatcher
+        app.state.heartbeat_worker = heartbeat_worker
         if hasattr(runtime_factory.database, "dialect") and hasattr(runtime_factory.database, "connect"):
             async with runtime_factory.database.connect():
                 pass
@@ -724,6 +796,7 @@ async def lifespan(app: FastAPI):
             deletion_stop = asyncio.Event()
             auth_cleanup_stop = asyncio.Event()
             trigger_stop = asyncio.Event()
+            heartbeat_stop = asyncio.Event()
 
             async def recovery_loop() -> None:
                 async with observability_scope(
@@ -792,6 +865,18 @@ async def lifespan(app: FastAPI):
                     )
 
             trigger_task = asyncio.create_task(trigger_loop())
+
+            if getattr(getattr(runtime_factory.settings, "heartbeat", None), "enabled", False):
+                async def heartbeat_loop() -> None:
+                    async with observability_scope(
+                        metrics=app.state.operational_metrics,
+                        trace_sink=app.state.trace_sink,
+                    ):
+                        await heartbeat_worker.run_until_stopped(
+                            stop_event=heartbeat_stop,
+                        )
+
+                heartbeat_task = asyncio.create_task(heartbeat_loop())
     except BaseException as primary:
         try:
             collaboration_stop.set()
@@ -814,6 +899,14 @@ async def lifespan(app: FastAPI):
                 auth_cleanup_stop.set()
             if trigger_stop is not None:
                 trigger_stop.set()
+            if heartbeat_stop is not None:
+                heartbeat_stop.set()
+            heartbeat_worker = getattr(app.state, "heartbeat_worker", None)
+            if heartbeat_worker is not None:
+                try:
+                    await heartbeat_worker.close()
+                except BaseException as error:
+                    _note_startup_cleanup_error(primary, "heartbeat_worker.close", error)
             if recovery_task is not None:
                 try:
                     await recovery_task
@@ -834,6 +927,11 @@ async def lifespan(app: FastAPI):
                     await trigger_task
                 except BaseException as error:
                     _note_startup_cleanup_error(primary, "trigger_scheduler.await", error)
+            if heartbeat_task is not None:
+                try:
+                    await heartbeat_task
+                except BaseException as error:
+                    _note_startup_cleanup_error(primary, "heartbeat_worker.await", error)
             if auth_runtime is not None:
                 try:
                     await auth_runtime.close()
@@ -882,6 +980,24 @@ async def lifespan(app: FastAPI):
             except BaseException as error:
                 primary = error
 
+        im_worker = getattr(app.state, "im_worker", None)
+        if im_worker is not None:
+            try:
+                await im_worker.close()
+            except BaseException as error:
+                primary = error
+        heartbeat_worker = getattr(app.state, "heartbeat_worker", None)
+        if heartbeat_worker is not None:
+            try:
+                await heartbeat_worker.close()
+            except BaseException as error:
+                primary = error
+        computer_sessions = getattr(app.state, "computer_sessions", None)
+        if computer_sessions is not None:
+            try:
+                await computer_sessions.close_all()
+            except BaseException as error:
+                primary = error
         mobile_push = getattr(app.state, "mobile_push", None)
         if mobile_push is not None:
             try:
@@ -897,6 +1013,8 @@ async def lifespan(app: FastAPI):
             auth_cleanup_stop.set()
         if trigger_stop is not None:
             trigger_stop.set()
+        if heartbeat_stop is not None:
+            heartbeat_stop.set()
         if recovery_task is not None:
             try:
                 await recovery_task
@@ -915,6 +1033,11 @@ async def lifespan(app: FastAPI):
         if trigger_task is not None:
             try:
                 await trigger_task
+            except BaseException as error:
+                primary = error if primary is None else primary
+        if heartbeat_task is not None:
+            try:
+                await heartbeat_task
             except BaseException as error:
                 primary = error if primary is None else primary
 
@@ -973,6 +1096,12 @@ from multiclaw.api.evolution import router as evolution_router
 app.include_router(evolution_router)
 from multiclaw.api.automations import router as automations_router
 app.include_router(automations_router)
+from multiclaw.api.heartbeat import router as heartbeat_router
+app.include_router(heartbeat_router)
+from multiclaw.api.im import router as im_router
+app.include_router(im_router)
+from multiclaw.api.computer import router as computer_router
+app.include_router(computer_router)
 from multiclaw.api.workspace import router as workspace_router
 app.include_router(workspace_router)
 

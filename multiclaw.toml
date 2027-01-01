@@ -146,3 +146,13 @@ mock = false
 
 [mcp]
 enabled = true
+
+[heartbeat]
+enabled = false
+poll_interval_seconds = 30
+triage_model = ""
+max_triage_tokens_per_run = 4000
+default_daily_token_budget = 30000
+default_cooldown_minutes = 360
+max_watches_per_tenant = 10
+min_watch_interval_minutes = 30

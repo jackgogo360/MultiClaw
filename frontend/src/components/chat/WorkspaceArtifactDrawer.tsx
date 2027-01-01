@@ -1,22 +1,42 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { workspaceApi, type WorkspaceDiffResponse, type WorkspaceFileEntry } from "@/lib/api";
+import {
+  computerApi,
+  workspaceApi,
+  type ComputerSessionStatus,
+  type WorkspaceDiffResponse,
+  type WorkspaceFileEntry,
+} from "@/lib/api";
 import { artifactStore } from "@/lib/artifact-store";
 import { composerContextStore } from "@/lib/composer-context-store";
+import { sessionStore } from "@/lib/session-store";
 import {
   EyeIcon,
   FileCodeIcon,
   FolderIcon,
   GitDiffIcon,
+  MonitorIcon,
   PinIcon,
   RefreshIcon,
   XIcon,
 } from "@/components/ui/Icons";
 
 export function WorkspaceArtifactDrawer() {
-  const { mode, artifact, selectedFilePath, highlightStart, highlightEnd } = useSyncExternalStore(
+  const {
+    mode,
+    artifact,
+    selectedFilePath,
+    highlightStart,
+    highlightEnd,
+    computerFrame,
+  } = useSyncExternalStore(
     artifactStore.subscribe,
     artifactStore.getSnapshot,
     artifactStore.getSnapshot
+  );
+  const { currentId: currentSessionId } = useSyncExternalStore(
+    sessionStore.subscribe,
+    sessionStore.getSnapshot,
+    sessionStore.getSnapshot
   );
 
   const [entries, setEntries] = useState<WorkspaceFileEntry[]>([]);
@@ -30,6 +50,10 @@ export function WorkspaceArtifactDrawer() {
   const [diffData, setDiffData] = useState<WorkspaceDiffResponse | null>(null);
   const [loadingDiff, setLoadingDiff] = useState(false);
   const [diffFilterPath, setDiffFilterPath] = useState<string | undefined>(undefined);
+
+  const [computerStatus, setComputerStatus] = useState<ComputerSessionStatus | null>(null);
+  const [loadingComputer, setLoadingComputer] = useState(false);
+  const [stoppingComputer, setStoppingComputer] = useState(false);
 
   const [error, setError] = useState<string | null>(null);
 
@@ -106,6 +130,32 @@ export function WorkspaceArtifactDrawer() {
       cancelled = true;
     };
   }, [mode, diffFilterPath]);
+
+  useEffect(() => {
+    if (mode !== "computer" || !currentSessionId) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const next = await computerApi.status(currentSessionId);
+        if (!cancelled) {
+          setComputerStatus(next);
+          setError(null);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          if (err instanceof Error && err.message.toLowerCase().includes("not found")) {
+            setComputerStatus(null);
+            setError(null);
+          } else {
+            setError(err instanceof Error ? err.message : "Failed to load Computer Use status.");
+          }
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, currentSessionId]);
 
   if (mode === "closed") return null;
 
@@ -192,6 +242,66 @@ export function WorkspaceArtifactDrawer() {
 
   const fileLines = fileContent !== null ? fileContent.split("\n") : [];
 
+  const activeComputerFrame =
+    computerFrame && (!currentSessionId || computerFrame.session_id === currentSessionId)
+      ? computerFrame
+      : null;
+
+  const refreshComputerStatus = async () => {
+    if (!currentSessionId) {
+      setComputerStatus(null);
+      return;
+    }
+    setLoadingComputer(true);
+    try {
+      const next = await computerApi.status(currentSessionId);
+      setComputerStatus(next);
+      setError(null);
+    } catch (err) {
+      if (err instanceof Error && err.message.toLowerCase().includes("not found")) {
+        setComputerStatus(null);
+        setError(null);
+      } else {
+        setError(err instanceof Error ? err.message : "Failed to load Computer Use status.");
+      }
+    } finally {
+      setLoadingComputer(false);
+    }
+  };
+
+  const handleStopComputer = async () => {
+    if (!currentSessionId) return;
+    setStoppingComputer(true);
+    try {
+      const res = await computerApi.stop(currentSessionId);
+      setComputerStatus(res.session);
+      setError(null);
+      artifactStore.acceptComputerFrame({
+        schema_version: 1,
+        tenant_id: activeComputerFrame?.tenant_id ?? "",
+        workspace_id: activeComputerFrame?.workspace_id ?? "",
+        session_id: currentSessionId,
+        run_id: activeComputerFrame?.run_id ?? null,
+        computer_session_id: res.session.computer_session_id,
+        mode: res.session.mode,
+        status: res.session.status,
+        url: res.session.url,
+        title: res.session.title,
+        sha256: res.session.last_sha256,
+        width: res.session.width,
+        height: res.session.height,
+        screenshot_url: res.session.screenshot_url,
+        action_count: res.session.action_count,
+        last_action: res.session.last_action,
+        updated_at: res.session.updated_at,
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to stop Computer Use sandbox.");
+    } finally {
+      setStoppingComputer(false);
+    }
+  };
+
   return (
     <aside
       aria-label="Workspace and Artifact Drawer"
@@ -222,6 +332,18 @@ export function WorkspaceArtifactDrawer() {
           >
             <GitDiffIcon size={12} />
             <span>Git Diff</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => artifactStore.openComputer(currentSessionId)}
+            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+              mode === "computer"
+                ? "bg-accent text-background"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <MonitorIcon size={12} />
+            <span>Screen</span>
           </button>
           <button
             type="button"
@@ -498,6 +620,95 @@ export function WorkspaceArtifactDrawer() {
                 )}
               </>
             )}
+          </div>
+        ) : mode === "computer" ? (
+          <div className="space-y-3" data-testid="computer-screen-panel">
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-input/70 px-3 py-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 text-xs font-medium text-foreground">
+                  <span className="uppercase">
+                    {activeComputerFrame?.mode ?? computerStatus?.mode ?? "browser"}
+                  </span>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                      (activeComputerFrame?.status ?? computerStatus?.status) === "running"
+                        ? "bg-success/15 text-success"
+                        : "bg-muted/20 text-muted-foreground"
+                    }`}
+                  >
+                    {activeComputerFrame?.status ?? computerStatus?.status ?? "idle"}
+                  </span>
+                </div>
+                <p className="truncate text-[11px] text-muted-foreground">
+                  {activeComputerFrame?.url ||
+                    computerStatus?.url ||
+                    activeComputerFrame?.title ||
+                    computerStatus?.title ||
+                    "No active page or screen"}
+                </p>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void refreshComputerStatus()}
+                  disabled={!currentSessionId || loadingComputer}
+                  className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface px-2 py-1 text-[11px] text-muted-foreground transition-colors hover:border-accent/50 hover:text-foreground disabled:opacity-50"
+                >
+                  <RefreshIcon size={12} />
+                  <span>{loadingComputer ? "..." : "Refresh"}</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="computer-stop-button"
+                  onClick={() => void handleStopComputer()}
+                  disabled={
+                    !currentSessionId ||
+                    stoppingComputer ||
+                    (activeComputerFrame?.status ?? computerStatus?.status) !== "running"
+                  }
+                  className="rounded-lg border border-danger/40 bg-danger/10 px-2.5 py-1 text-[11px] font-medium text-danger transition-colors hover:bg-danger/20 disabled:opacity-40"
+                >
+                  {stoppingComputer ? "Stopping..." : "Stop"}
+                </button>
+              </div>
+            </div>
+
+            {(() => {
+              const sha = activeComputerFrame?.sha256 || computerStatus?.last_sha256;
+              if (!currentSessionId || !sha) {
+                return (
+                  <div className="rounded-xl border border-dashed border-border p-6 text-center text-xs text-muted-foreground">
+                    Computer Use screen preview appears here when browser or desktop tools run in this session.
+                  </div>
+                );
+              }
+              return (
+                <div className="space-y-2">
+                  <div className="overflow-hidden rounded-xl border border-border bg-background">
+                    <img
+                      src={computerApi.screenshotUrl(currentSessionId, sha)}
+                      alt={
+                        activeComputerFrame?.title ||
+                        computerStatus?.title ||
+                        "Computer Use live viewport"
+                      }
+                      className="block h-auto w-full object-contain"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                    <span>
+                      Action: {activeComputerFrame?.last_action || computerStatus?.last_action || "-"}
+                    </span>
+                    <span>
+                      Actions: {activeComputerFrame?.action_count ?? computerStatus?.action_count ?? 0}
+                      {computerStatus?.max_actions_per_run
+                        ? ` / ${computerStatus.max_actions_per_run}`
+                        : ""}
+                    </span>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         ) : artifact ? (
           <div className="flex h-full flex-col space-y-2.5">

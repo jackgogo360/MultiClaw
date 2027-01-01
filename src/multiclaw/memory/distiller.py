@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Literal
 
 from multiclaw.memory.models import MemoryEntry
@@ -26,6 +28,25 @@ _PREFERENCE_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"(?i)\bremember\s+(?:that|to)\b"),
     re.compile(r"(?i)\b(?:switched|switch|migrate|migrated|moved|move)\s+(?:\w+\s+){0,2}(?:from\s+\S+\s+)?to\b"),
     re.compile(r"(?:偏好|默认使用|总是使用|请总是|不要使用|请不要|请记住|记住|以后都|回复用|改用|换成|不再使用)"),
+)
+
+_COMMITMENT_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"(?i)\bremind\s+me\s+(?:to|about|before|by|on)\b"),
+    re.compile(r"(?i)\bfollow\s+up\s+(?:on|with|about)\b"),
+    re.compile(r"(?i)\bcheck\s+back\s+(?:on|with|about)\b"),
+    re.compile(r"(?i)\b(?:deadline|due\s+(?:date|by|on|before))\b"),
+    re.compile(r"(?i)\bdon'?t\s+let\s+me\s+forget\b"),
+    re.compile(r"(?:提醒我|记得跟进|帮我跟进|跟进一下|截止日期|截止前|到期前|别忘了|不要忘记|之前(?:跟进|提交|完成|处理|汇报))"),
+)
+
+_WATCH_HINT_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"(?i)\b(?:keep\s+an\s+eye\s+on|monitor|watch\s+for|notify\s+me\s+(?:when|if)|alert\s+me\s+(?:when|if))\b"),
+    re.compile(r"(?:持续关注|帮我盯着|盯住|关注.*进展|监控一下|若有更新提醒)"),
+)
+
+_RESOLUTION_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"(?i)\b(?:already\s+(?:bought|finished|completed|done|handled|resolved|canceled|cancelled)|stop\s+reminding|no\s+longer\s+need(?:\s+reminder)?|cancel\s+(?:the\s+)?reminder)\b"),
+    re.compile(r"(?:已经买好|买好了|已经完成|搞定了|不用再提醒|无需再提醒|取消提醒|已经处理|不需要再关注|不用管了)"),
 )
 
 _FACT_PATTERNS: tuple[re.Pattern[str], ...] = (
@@ -62,6 +83,34 @@ _OVERRIDE_CUES = (
     "改为",
 )
 
+_ISO_DATE_RE = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
+_IN_DAYS_RE = re.compile(r"(?i)(?:\bin\s+(\d{1,3})\s+days?\b|(\d{1,3})\s*天后)")
+
+
+def extract_due_at_ms(text: str, *, now_ms: int | None = None) -> int | None:
+    """Best-effort deterministic due timestamp extraction for commitments."""
+    base_ms = int(time.time() * 1000) if now_ms is None else int(now_ms)
+    base_dt = datetime.fromtimestamp(base_ms / 1000.0, tz=UTC)
+    iso_match = _ISO_DATE_RE.search(text)
+    if iso_match:
+        try:
+            dt = datetime.strptime(iso_match.group(1), "%Y-%m-%d").replace(hour=9, tzinfo=UTC)
+            return int(dt.timestamp() * 1000)
+        except ValueError:
+            pass
+    in_days_match = _IN_DAYS_RE.search(text)
+    if in_days_match:
+        raw_days = in_days_match.group(1) or in_days_match.group(2)
+        if raw_days and raw_days.isdigit():
+            days = max(1, min(365, int(raw_days)))
+            return int((base_dt + timedelta(days=days)).timestamp() * 1000)
+    lower = text.lower()
+    if "tomorrow" in lower or "明天" in text:
+        return int((base_dt + timedelta(days=1)).timestamp() * 1000)
+    if "next week" in lower or "下周" in text:
+        return int((base_dt + timedelta(days=7)).timestamp() * 1000)
+    return None
+
 
 @dataclass(frozen=True, slots=True)
 class DistilledMemoryCandidate:
@@ -70,6 +119,8 @@ class DistilledMemoryCandidate:
     confidence: float
     action: Literal["add", "supersede"] = "add"
     target_id: str | None = None
+    due_at_ms: int | None = None
+    recurrence: str | None = None
 
 
 def _normalize_for_dedupe(value: str) -> str:
@@ -126,7 +177,11 @@ def _find_conflicting_memory(
     best_match: MemoryEntry | None = None
     best_score = 0.0
     for prev in existing:
-        if prev.metadata.get("pinned") is True or prev.metadata.get("superseded_by"):
+        if (
+            prev.metadata.get("pinned") is True
+            or prev.metadata.get("superseded_by")
+            or prev.metadata.get("resolved") is True
+        ):
             continue
         prev_topic = _infer_topic_key(prev.content)
         sim = _token_similarity(candidate.content, prev.content)
@@ -147,8 +202,9 @@ def extract_memory_candidates(
     assistant_text: str = "",
     *,
     max_candidates: int = 4,
+    now_ms: int | None = None,
 ) -> list[DistilledMemoryCandidate]:
-    """Deterministically extract durable preference/fact statements from user text."""
+    """Deterministically extract durable preferences, facts, commitments, and watch hints."""
     del assistant_text
     if not user_text or not user_text.strip():
         return []
@@ -163,10 +219,20 @@ def extract_memory_candidates(
         safe = str(redact(sentence)).strip()
         if not safe or REDACTED in safe:
             continue
+        if any(pattern.search(safe) for pattern in _RESOLUTION_PATTERNS):
+            continue
 
         matched_type: str | None = None
         confidence = 0.0
-        if any(pattern.search(safe) for pattern in _PREFERENCE_PATTERNS):
+        due_at_ms: int | None = None
+        if any(pattern.search(safe) for pattern in _COMMITMENT_PATTERNS):
+            matched_type = "commitment"
+            confidence = 0.88
+            due_at_ms = extract_due_at_ms(safe, now_ms=now_ms)
+        elif any(pattern.search(safe) for pattern in _WATCH_HINT_PATTERNS):
+            matched_type = "watch_hint"
+            confidence = 0.85
+        elif any(pattern.search(safe) for pattern in _PREFERENCE_PATTERNS):
             matched_type = "preference"
             confidence = 0.9
         elif any(pattern.search(safe) for pattern in _FACT_PATTERNS):
@@ -186,12 +252,60 @@ def extract_memory_candidates(
                 memory_type=matched_type,
                 confidence=confidence,
                 action="supersede" if _has_override_cue(safe) else "add",
+                due_at_ms=due_at_ms,
             )
         )
         if len(results) >= max_candidates:
             break
 
     return results
+
+
+async def resolve_matching_memories(
+    uow: TenantUnitOfWork,
+    *,
+    user_text: str = "",
+    entry_ids: list[str] | None = None,
+    existing: list[MemoryEntry] | None = None,
+    now_ms: int | None = None,
+) -> list[MemoryEntry]:
+    """Mark matching commitment or watch_hint memories as resolved so heartbeat stops recalling them."""
+    resolved_ts = int(time.time() * 1000) if now_ms is None else int(now_ms)
+    memories = existing if existing is not None else await uow.memory.list_long_term(limit=200)
+    updated: list[MemoryEntry] = []
+
+    if entry_ids:
+        target_set = {item for item in entry_ids if item}
+        for entry in memories:
+            if entry.id not in target_set:
+                continue
+            if entry.metadata.get("resolved") is True:
+                continue
+            new_meta = dict(entry.metadata)
+            new_meta["resolved"] = True
+            new_meta["resolved_at_ms"] = resolved_ts
+            saved = await uow.memory.update_long_term(entry.id, metadata=new_meta)
+            if saved is not None:
+                updated.append(saved)
+
+    cleaned_text = str(redact(user_text or "")).strip()
+    if cleaned_text and any(pattern.search(cleaned_text) for pattern in _RESOLUTION_PATTERNS):
+        note = cleaned_text[:160]
+        for entry in memories:
+            if entry.type not in {"commitment", "watch_hint"}:
+                continue
+            if entry.metadata.get("resolved") is True or entry.metadata.get("superseded_by"):
+                continue
+            if _token_similarity(cleaned_text, entry.content) >= 0.22:
+                new_meta = dict(entry.metadata)
+                new_meta["resolved"] = True
+                new_meta["resolved_at_ms"] = resolved_ts
+                new_meta["resolution_note"] = note
+                saved = await uow.memory.update_long_term(entry.id, metadata=new_meta)
+                if saved is not None and all(u.id != saved.id for u in updated):
+                    updated.append(saved)
+
+    return updated
 
 
 async def llm_extract_memory_candidates(
@@ -208,16 +322,16 @@ async def llm_extract_memory_candidates(
     existing_summary = "\n".join(
         f"- id={item.id} type={item.type} pinned={bool(item.metadata.get('pinned'))}: {item.content[:200]}"
         for item in (existing_memories or [])[:25]
-        if not item.metadata.get("superseded_by")
+        if not item.metadata.get("superseded_by") and item.metadata.get("resolved") is not True
     )
 
     prompt = (
-        "Extract up to 3 durable user preferences or project facts from the conversation turn below. "
+        "Extract up to 3 durable user preferences, project facts, follow-up commitments, or watch hints from the turn below. "
         "Ignore ephemeral greetings or one-off tasks. Never include secrets or tokens. "
         "If a new statement updates or contradicts an existing non-pinned memory, set action='supersede' "
         "and target_id to that memory's id; otherwise set action='add' and target_id=null.\n"
         'Reply with JSON array only: '
-        '[{"action":"add"|"supersede","target_id":string|null,"type":"preference"|"fact","content":"..."}] or [].\n\n'
+        '[{"action":"add"|"supersede","target_id":string|null,"type":"preference"|"fact"|"commitment"|"watch_hint","content":"..."}] or [].\n\n'
         + (f"Existing active memories:\n{existing_summary}\n\n" if existing_summary else "")
         + f"User: {user_text[:2000]}"
     )
@@ -241,7 +355,7 @@ async def llm_extract_memory_candidates(
                 continue
             content = str(redact(str(item.get("content") or "").strip())).strip()
             mem_type = str(item.get("type") or "fact").strip()
-            if mem_type not in {"preference", "fact"}:
+            if mem_type not in {"preference", "fact", "commitment", "watch_hint"}:
                 mem_type = "fact"
             action_raw = str(item.get("action") or "add").strip().lower()
             action: Literal["add", "supersede"] = "supersede" if action_raw == "supersede" else "add"
@@ -253,6 +367,12 @@ async def llm_extract_memory_candidates(
             )
             if action == "supersede" and target_id is None:
                 action = "add"
+            due_raw = item.get("due_at_ms")
+            due_at_ms = int(due_raw) if isinstance(due_raw, int) and due_raw > 0 else (
+                extract_due_at_ms(content) if mem_type == "commitment" else None
+            )
+            recurrence_raw = item.get("recurrence")
+            recurrence = str(recurrence_raw).strip()[:64] if isinstance(recurrence_raw, str) and recurrence_raw.strip() else None
             if 8 <= len(content) <= 360 and REDACTED not in content:
                 candidates.append(
                     DistilledMemoryCandidate(
@@ -261,6 +381,8 @@ async def llm_extract_memory_candidates(
                         confidence=0.92,
                         action=action,
                         target_id=target_id,
+                        due_at_ms=due_at_ms,
+                        recurrence=recurrence,
                     )
                 )
         return candidates or heuristic
@@ -279,8 +401,16 @@ async def distill_and_save_memories(
     router: ModelRouter | None = None,
     model: str | None = None,
 ) -> list[MemoryEntry]:
-    """Extract, consolidate conflicts against existing long-term memories, and persist."""
+    """Extract, resolve completed reminders, consolidate conflicts, and persist."""
     existing = await uow.memory.list_long_term(limit=200)
+    resolved_entries = await resolve_matching_memories(
+        uow,
+        user_text=user_text,
+        existing=existing,
+    )
+    if resolved_entries:
+        resolved_ids = {item.id for item in resolved_entries}
+        existing = [item for item in existing if item.id not in resolved_ids]
 
     if candidates is not None:
         extracted = candidates
@@ -326,6 +456,12 @@ async def distill_and_save_memories(
             **({"session_id": session_id} if session_id else {}),
             **({"supersedes": conflict.id} if conflict is not None else {}),
         }
+        if candidate.memory_type in {"commitment", "watch_hint"}:
+            new_meta["resolved"] = False
+            if candidate.due_at_ms is not None:
+                new_meta["due_at_ms"] = candidate.due_at_ms
+            if candidate.recurrence:
+                new_meta["recurrence"] = candidate.recurrence
 
         entry = await uow.memory.save(
             MemoryEntry(

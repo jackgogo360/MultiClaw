@@ -15,6 +15,8 @@ from multiclaw.storage.repositories.auth import (
     VerificationCodeRepository,
     WorkspaceRepository,
 )
+from multiclaw.heartbeat.repository import HeartbeatRepository
+from multiclaw.im.repository import IMRepository
 from multiclaw.storage.repositories.automations import AutomationsRepository
 from multiclaw.storage.repositories.deletions import (
     DeletionJobRepository,
@@ -203,6 +205,8 @@ class TenantUnitOfWork(_BaseUnitOfWork["TenantUnitOfWork"]):
     knowledge: KnowledgeRepository
     permission_rules: PermissionRuleRepository
     automations: AutomationsRepository
+    heartbeat: HeartbeatRepository
+    im: IMRepository
     plans: PlanRepository
     preferences: TenantPreferencesRepository
     secrets: SecretsRepository
@@ -238,6 +242,16 @@ class TenantUnitOfWork(_BaseUnitOfWork["TenantUnitOfWork"]):
             self.conn,
             self._context,
             self._database.dialect,
+        )
+        self.heartbeat = HeartbeatRepository(
+            self.conn,
+            self._context,
+            self._database.dialect,
+        )
+        self.im = IMRepository(
+            self.conn,
+            self._database.dialect,
+            self._context,
         )
         self.plans = PlanRepository(
             self.conn,

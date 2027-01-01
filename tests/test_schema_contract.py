@@ -18,6 +18,21 @@ EVOLUTION_TABLES = {
     "evolution_artifacts", "evolution_experiences", "evolution_eval_anchors", "evolution_run_links",
 }
 
+IM_TABLES = {
+    "im_gateways",
+    "im_pairing_codes",
+    "im_bindings",
+    "im_inbound_events",
+    "im_short_approvals",
+}
+
+HEARTBEAT_TABLES = {
+    "heartbeat_configs",
+    "heartbeat_watches",
+    "heartbeat_alerts",
+    "heartbeat_usage_daily",
+}
+
 PLAN_TABLES = {
     "agent_plans",
     "agent_plan_versions",
@@ -51,7 +66,7 @@ EXPECTED_TABLES = {
     "verification_codes",
     "webhook_triggers",
     "workspaces",
-} | PLAN_TABLES | {"agent_jobs", "agent_teams", "agent_team_members", "agent_team_tasks", "agent_team_messages"} | EVOLUTION_TABLES
+} | PLAN_TABLES | {"agent_jobs", "agent_teams", "agent_team_members", "agent_team_tasks", "agent_team_messages"} | EVOLUTION_TABLES | IM_TABLES | HEARTBEAT_TABLES
 
 EXPECTED_PRIMARY_UUID_COLUMNS = {
     ("users", "id"),

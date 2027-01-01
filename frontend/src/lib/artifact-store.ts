@@ -1,10 +1,12 @@
+import type { ComputerFrameData } from "./api";
+
 export type PreviewArtifact = {
   title: string;
   kind: "html" | "svg" | "mermaid" | "text";
   content: string;
 };
 
-export type DrawerMode = "closed" | "files" | "diff" | "artifact";
+export type DrawerMode = "closed" | "files" | "diff" | "artifact" | "computer";
 
 type ArtifactState = {
   mode: DrawerMode;
@@ -12,6 +14,8 @@ type ArtifactState = {
   selectedFilePath: string | null;
   highlightStart: number | null;
   highlightEnd: number | null;
+  computerFrame: ComputerFrameData | null;
+  computerSessionId: string | null;
 };
 
 const listeners = new Set<() => void>();
@@ -22,6 +26,8 @@ let state: ArtifactState = {
   selectedFilePath: null,
   highlightStart: null,
   highlightEnd: null,
+  computerFrame: null,
+  computerSessionId: null,
 };
 
 function emit() {
@@ -58,6 +64,34 @@ export const artifactStore = {
   },
   openArtifact(artifact: PreviewArtifact) {
     state = { ...state, mode: "artifact", artifact };
+    emit();
+  },
+  openComputer(sessionId?: string | null) {
+    state = {
+      ...state,
+      mode: "computer",
+      computerSessionId: sessionId ?? state.computerSessionId,
+    };
+    emit();
+  },
+  acceptComputerFrame(frame: ComputerFrameData) {
+    const shouldAutoOpen =
+      frame.status === "running" && state.mode === "closed";
+    state = {
+      ...state,
+      mode: shouldAutoOpen ? "computer" : state.mode,
+      computerFrame: frame,
+      computerSessionId: frame.session_id,
+    };
+    emit();
+  },
+  clearComputer() {
+    state = {
+      ...state,
+      computerFrame: null,
+      computerSessionId: null,
+      mode: state.mode === "computer" ? "closed" : state.mode,
+    };
     emit();
   },
   setArtifact(artifact: PreviewArtifact | null) {

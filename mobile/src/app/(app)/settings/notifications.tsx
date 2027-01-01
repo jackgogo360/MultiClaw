@@ -13,6 +13,8 @@ const EVENT_OPTIONS: { key: PushEvent; title: string; subtitle: string }[] = [
   { key: "awaiting_user", title: "等待审批", subtitle: "工具执行需要你确认时提醒" },
   { key: "completed", title: "任务完成", subtitle: "后台任务正常结束时提醒" },
   { key: "failed", title: "任务失败", subtitle: "后台任务异常中断时提醒" },
+  { key: "proactive_brief", title: "每日晨报", subtitle: "主动心跳每日简报生成时提醒" },
+  { key: "proactive_alert", title: "主动提醒", subtitle: "待办到期或监控网页变化时提醒" },
 ];
 
 export default function NotificationSettingsScreen() {

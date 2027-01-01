@@ -680,6 +680,15 @@ class DeletionJobRepository(_ScopedDeletionRepository):
             await self._conn.execute(delete(table).where(table.c.tenant_id == scoped_tenant_id))
         await self._conn.execute(delete(memory_entries).where(memory_entries.c.tenant_id == scoped_tenant_id))
         from multiclaw.storage.schema import (
+            heartbeat_alerts,
+            heartbeat_configs,
+            heartbeat_usage_daily,
+            heartbeat_watches,
+            im_bindings,
+            im_gateways,
+            im_inbound_events,
+            im_pairing_codes,
+            im_short_approvals,
             knowledge_chunks,
             knowledge_collections,
             knowledge_documents,
@@ -689,6 +698,15 @@ class DeletionJobRepository(_ScopedDeletionRepository):
             trigger_deliveries,
             webhook_triggers,
         )
+        await self._conn.execute(delete(heartbeat_alerts).where(heartbeat_alerts.c.tenant_id == scoped_tenant_id))
+        await self._conn.execute(delete(heartbeat_watches).where(heartbeat_watches.c.tenant_id == scoped_tenant_id))
+        await self._conn.execute(delete(heartbeat_usage_daily).where(heartbeat_usage_daily.c.tenant_id == scoped_tenant_id))
+        await self._conn.execute(delete(heartbeat_configs).where(heartbeat_configs.c.tenant_id == scoped_tenant_id))
+        await self._conn.execute(delete(im_inbound_events).where(im_inbound_events.c.tenant_id == scoped_tenant_id))
+        await self._conn.execute(delete(im_short_approvals).where(im_short_approvals.c.tenant_id == scoped_tenant_id))
+        await self._conn.execute(delete(im_bindings).where(im_bindings.c.tenant_id == scoped_tenant_id))
+        await self._conn.execute(delete(im_pairing_codes).where(im_pairing_codes.c.tenant_id == scoped_tenant_id))
+        await self._conn.execute(delete(im_gateways).where(im_gateways.c.tenant_id == scoped_tenant_id))
         await self._conn.execute(delete(trigger_deliveries).where(trigger_deliveries.c.tenant_id == scoped_tenant_id))
         await self._conn.execute(delete(scheduled_triggers).where(scheduled_triggers.c.tenant_id == scoped_tenant_id))
         await self._conn.execute(delete(webhook_triggers).where(webhook_triggers.c.tenant_id == scoped_tenant_id))

@@ -305,10 +305,29 @@ async def get_runtime_capabilities(
             "reason": safe.probe.reason,
         }
 
+    computer_payload = None
+    computer_manager = getattr(runtime, "computer_session_manager", None) or getattr(
+        request.app.state, "computer_sessions", None
+    )
+    if computer_manager is not None and hasattr(computer_manager, "get_capability_status"):
+        computer_payload = computer_manager.get_capability_status().to_dict()
+    else:
+        computer_caps = getattr(request.app.state, "computer_capabilities", None)
+        if computer_caps is not None and hasattr(computer_caps, "to_dict"):
+            computer_payload = computer_caps.to_dict()
+
+    hb_cfg = getattr(getattr(request.app.state, "settings", None), "heartbeat", None)
+    heartbeat_payload = {
+        "enabled": bool(getattr(hb_cfg, "enabled", False)),
+        "poll_interval_seconds": float(getattr(hb_cfg, "poll_interval_seconds", 30.0)),
+    }
+
     return {
         "skills": skills_payload,
         "mcp_servers": mcp_payload,
         "sandbox": sandbox_payload,
+        "computer_use": computer_payload,
+        "heartbeat": heartbeat_payload,
     }
 
 

@@ -290,6 +290,7 @@ class ModelRouter:
                 model,
                 messages,
                 tools or [],
+                vision_enabled=self.has_capability(model, CapabilityTag.VISION),
                 **(
                     {"max_output_tokens": max_output_tokens}
                     if max_output_tokens is not None
@@ -454,6 +455,7 @@ class ModelRouter:
                 messages,
                 tools or [],
                 stream=True,
+                vision_enabled=self.has_capability(model, CapabilityTag.VISION),
                 **(
                     {"max_output_tokens": max_output_tokens}
                     if max_output_tokens is not None
@@ -586,22 +588,31 @@ class ModelRouter:
         *,
         stream: bool = False,
         max_output_tokens: int | None = None,
+        vision_enabled: bool = True,
     ) -> dict:
+        from multiclaw.llm.multimodal import current_vision_context
+
         adapter_cls = type(adapter)
+        vision_ctx = current_vision_context()
+        extra_kwargs: dict[str, Any] = {}
+        if max_output_tokens is not None:
+            extra_kwargs["max_output_tokens"] = max_output_tokens
+        if issubclass(adapter_cls, (OpenAIAdapter, AnthropicAdapter)):
+            extra_kwargs["workspace_root"] = vision_ctx.workspace_root
+            extra_kwargs["max_live_images"] = vision_ctx.max_live_images
+            extra_kwargs["vision_enabled"] = bool(vision_enabled and vision_ctx.vision_enabled)
         with credentials.api_key.reveal() as api_key:
             configured = adapter_cls(
                 api_key=bytes(api_key).decode("utf-8"),
                 base_url=credentials.base_url,
             )
-            if max_output_tokens is not None:
-                return configured.build_request(
-                    model,
-                    messages,
-                    tools,
-                    stream=stream,
-                    max_output_tokens=max_output_tokens,
-                )
-            return configured.build_request(model, messages, tools, stream=stream)
+            return configured.build_request(
+                model,
+                messages,
+                tools,
+                stream=stream,
+                **extra_kwargs,
+            )
 
 
 # ------------------------------------------------------------------

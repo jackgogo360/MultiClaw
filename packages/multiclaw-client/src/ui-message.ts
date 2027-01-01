@@ -31,6 +31,7 @@ export interface ChunkEffects {
   approvalRequested?: string;
   planReference?: PlanReference;
   planChanged?: boolean;
+  computerFrame?: import("./types").ComputerFrameData;
   finished?: boolean;
 }
 
@@ -144,6 +145,10 @@ export function applyChunk(message: UiMessage, chunk: Chunk): { message: UiMessa
       if (type === "data-run") {
         const data = chunk.data as { run_id?: unknown } | undefined;
         if (typeof data?.run_id === "string") effects.runId = data.run_id;
+      } else if (type === "data-computer-frame") {
+        if (chunk.data && typeof chunk.data === "object") {
+          effects.computerFrame = chunk.data as unknown as import("./types").ComputerFrameData;
+        }
       } else if (type.startsWith("data-plan-")) {
         const reference = readPlanReference(chunk.data);
         if (reference) {

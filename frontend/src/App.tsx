@@ -28,7 +28,8 @@ import { composerContextStore } from "@/lib/composer-context-store";
 import { preferencesStore } from "@/lib/preferences-store";
 import { ensureCsrfToken } from "@/lib/security";
 import { planStore } from "@/lib/plan-store";
-import type { PlanDataPart } from "@/lib/api";
+import { artifactStore } from "@/lib/artifact-store";
+import type { ComputerFrameData, PlanDataPart } from "@/lib/api";
 
 type ChatRequestState = "idle" | "sending" | "streaming";
 type ActiveRun = {
@@ -273,6 +274,13 @@ function ChatApp() {
         const scope = readRunScope(part.data);
         if (scope) {
           chatStore.setActiveRun(scope);
+        }
+        return;
+      }
+
+      if (part.type === "data-computer-frame") {
+        if (!shouldIgnoreScopedEvent(part) && part.data && typeof part.data === "object") {
+          artifactStore.acceptComputerFrame(part.data as ComputerFrameData);
         }
         return;
       }

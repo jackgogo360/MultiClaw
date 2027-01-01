@@ -13,6 +13,7 @@ import {
   FolderIcon,
   GitDiffIcon,
   MessageIcon,
+  MonitorIcon,
 } from "@/components/ui/Icons";
 
 export function ChatView({
@@ -107,6 +108,26 @@ export function ChatView({
             >
               <GitDiffIcon size={13} />
               <span>Git Diff</span>
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                drawer.mode === "computer"
+                  ? artifactStore.close()
+                  : artifactStore.openComputer(currentId)
+              }
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
+                drawer.mode === "computer"
+                  ? "border-accent/55 bg-accent/15 text-accent"
+                  : "border-border bg-input/70 text-muted-foreground hover:border-accent/50 hover:text-foreground"
+              }`}
+            >
+              <MonitorIcon size={13} />
+              <span className="hidden sm:inline">Screen</span>
+              {drawer.computerFrame?.status === "running" &&
+                drawer.computerFrame.session_id === currentId && (
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-success" />
+                )}
             </button>
             <button
               type="button"

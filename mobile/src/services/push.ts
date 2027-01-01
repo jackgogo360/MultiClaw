@@ -28,18 +28,28 @@ export function ensureNotificationHandler(): void {
   });
 }
 
-export interface PushRouteTarget {
-  sessionId: string;
-  approvalId?: string;
-}
+export type PushRouteTarget =
+  | { kind: "session"; sessionId: string; approvalId?: string }
+  | { kind: "alert"; alertId: string };
 
 export function extractPushRoute(data: unknown): PushRouteTarget | null {
   if (!data || typeof data !== "object") return null;
   const record = data as Record<string, unknown>;
+  const alertIdRaw = typeof record.alert_id === "string" ? record.alert_id.trim() : "";
+  const deepLinkRaw = typeof record.deep_link === "string" ? record.deep_link.trim() : "";
+  let alertId = alertIdRaw;
+  if (!alertId && deepLinkRaw.startsWith("multiclaw://alerts/")) {
+    alertId = deepLinkRaw.slice("multiclaw://alerts/".length).split(/[/?#]/)[0]?.trim() ?? "";
+  }
+  if (alertId) {
+    return { kind: "alert", alertId };
+  }
   const sessionId = typeof record.session_id === "string" ? record.session_id.trim() : "";
   if (!sessionId) return null;
   const approvalId = typeof record.approval_id === "string" ? record.approval_id.trim() : "";
-  return approvalId ? { sessionId, approvalId } : { sessionId };
+  return approvalId
+    ? { kind: "session", sessionId, approvalId }
+    : { kind: "session", sessionId };
 }
 
 function resolveEasProjectId(): string | undefined {

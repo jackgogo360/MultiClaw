@@ -283,6 +283,21 @@ API 从不返回 plaintext。keyring 不可用时写入/测试返回 `503`；不
 | `GET /api/channels` · `POST /api/channels` | 会话（写带 CSRF） | 管理 Slack / Discord / Feishu / WeCom / 通用 HMAC Webhook 通知渠道；目标 URL 经 Anti-SSRF 检查并 envelope 加密存储 |
 | `POST /api/channels/{channel_id}/test` · `DELETE /api/channels/{channel_id}` | 会话 + CSRF | 发送脱敏测试通知或删除渠道 |
 
+## 双向 IM 网关：`/api/im`
+
+管理接口用于配置租户级飞书、企微、Slack 网关与配对绑定；平台入站 HTTP 回调端点不依赖浏览器会话，严格通过对应平台签名及加解密算法鉴权。
+
+| 方法与路径 | 认证与校验 | 语义 |
+|---|---|---|
+| `GET /api/im/gateways` | 会话 | 返回 `enabled`、`allowed_platforms` 与脱敏网关列表（含连接状态与摘要，绝不返回明文凭证） |
+| `POST /api/im/gateways` · `PATCH /api/im/gateways/{gateway_id}` · `DELETE /api/im/gateways/{gateway_id}` | 会话 + CSRF | 创建、更新或删除 IM 网关；写入凭据通过 `SecretEnvelopeService` 加密并托管长连接生命周期 |
+| `POST /api/im/gateways/{gateway_id}/test` | 会话 + CSRF | 验证目标 IM 网关凭据连通性并返回脱敏预览 |
+| `POST /api/im/gateways/{gateway_id}/pairing-code` | 会话 + CSRF + 5 分钟内近期认证 | 生成一次性 `/bind <code>` 配对码（HMAC-SHA256 摘要入库，5 次错误自动锁定） |
+| `GET /api/im/bindings` · `DELETE /api/im/bindings/{binding_id}` | 会话（DELETE 带 CSRF） | 列出或一键吊销已配对的外部聊天绑定 |
+| `POST /api/im/feishu/callback/{gateway_id}` | `X-Lark-Signature` + 可选 AES-256-CBC 解密与 Verification Token | 公开飞书 HTTP 回调（支持 `url_verification`、消息事件与卡片交互按钮） |
+| `GET` · `POST /api/im/wecom/callback/{gateway_id}` | `WXBizMsgCrypt` (`msg_signature` SHA1 + AES-256-CBC 32 字节 PKCS#7) | 公开企微回调验证与 XML 加密事件/模板卡片回调；不支持模板卡片时自动降级为短码 `/ok` `/no` 审批 |
+| `POST /api/im/slack/events/{gateway_id}` · `POST /api/im/slack/interactions/{gateway_id}` | `X-Slack-Signature` (`v0` HMAC-SHA256 + 300s 防重放) | 公开 Slack Events API 与 Block Kit 交互按钮回调 |
+
 ## 账号删除：`/api/account/deletion`
 
 | 方法与路径 | 要求 | 语义 |
@@ -303,6 +318,19 @@ API 从不返回 plaintext。keyring 不可用时写入/测试返回 `503`；不
 
 readiness 验证数据库连接/版本、Alembic revision、schema 完整性、默认工作区关系、工作区权限和 keyring；MySQL 还检查 UTC、READ-COMMITTED、InnoDB 与字符集。负载均衡器应以 ready 为放量门禁，不能仅使用 live。
 
+## Computer Use 观测与控制
+
+所有 Computer Use 端点均要求已认证租户并校验当前 `session_id` 归属（跨租户返回 `404`）；写操作受同源/CSRF 防护（移动端 Bearer 鉴权兼容）：
+
+| 方法与路径 | 说明 |
+|---|---|
+| `GET /api/capabilities` / `GET /api/runtime/capabilities` | 返回 skills、MCP、原生沙箱与 `computer_use` 就绪状态（含 `browser_ready`、`desktop_ready`、`ssrf_probe_ok`、`vision_models`） |
+| `GET /api/computer/sessions/{session_id}/status` | 返回指定会话沙箱状态、当前 URL/标题、动作计数、`last_sha256` 与截图路径 |
+| `GET /api/computer/sessions/{session_id}/screenshot` | 返回当前最新 PNG 截图（强制 `Cache-Control: no-store` 与 `X-Content-Type-Options: nosniff`） |
+| `POST /api/computer/sessions/{session_id}/stop` | 急停并回收指定会话的浏览器或桌面沙箱进程/容器 |
+
+聊天 SSE 流在界面变更后推送轻量化 `{type: "data-computer-frame", data: {...}, transient: true}` 事件（仅包含截图 URL 与元信息，不包含 base64 图像内容或明文凭据）。
+
 ## 作用域与错误形态
 
 - 身份来自服务端验证的 cookie，不接受客户端传 tenant/workspace 作为授权依据。
@@ -311,5 +339,21 @@ readiness 验证数据库连接/版本、Alembic revision、schema 完整性、�
 - validation error 使用 FastAPI/Pydantic `422` 列表；认证失败通常 `401`，账号 pending deletion 或 CSRF 为 `403`。
 - scope 隐藏使用 `404`，不要通过错误差异推断其他租户资源。
 - runtime 暂不可用为 `503 {"detail":"runtime temporarily unavailable"}` 并带 `Retry-After`。
+
+## 主动心跳巡检：`/api/heartbeat`
+
+管理工作区级主动巡检配置、外网监控列表与 Proactive Inbox 提醒收件箱；全部写操作要求有效认证与 CSRF，跨租户资源统一返回 `404`。
+
+| 方法与路径 | 要求 | 语义 |
+|---|---|---|
+| `GET /api/heartbeat/config` · `PUT /api/heartbeat/config` | 会话（写带 CSRF） | 读取或更新心跳开关、周期、晨报 Cron、时区、静音时段、每日通知与 Token 上限 |
+| `GET /api/heartbeat/watches` · `POST /api/heartbeat/watches` | 会话（写带 CSRF） | 列出或创建 URL / Topic 监控项；URL 类型校验 Anti-SSRF，且强制执行数量与最小周期配额 |
+| `PATCH` · `DELETE /api/heartbeat/watches/{watch_id}` | 会话 + CSRF | 启停、调整条件或删除监控项 |
+| `GET /api/heartbeat/alerts` · `GET /api/heartbeat/alerts/{alert_id}` | 会话 | 分页查看 Proactive Inbox（含每日晨报、监控变化、到期记忆提醒与未读计数） |
+| `POST /api/heartbeat/alerts/{alert_id}/act` | 会话 + CSRF | 绑定/创建会话跟进处理；`execute=true` 时在后台直接运行建议指令 |
+| `POST /api/heartbeat/alerts/{alert_id}/dismiss` | 会话 + CSRF | 忽略提醒并级联关闭关联承诺记忆；`mute_watch=true` 时同步停用来源监控项 |
+| `POST /api/heartbeat/run` | 会话 + CSRF | 手动触发一次只读漏斗巡检（支持 `dry_run` 与 `force_check`） |
+
+移动端 Expo 推送事件支持 `proactive_brief` 与 `proactive_alert`，载荷固定附带脱敏标题与深链 `multiclaw://alerts/{alert_id}`。
 
 认证后，完整、可机器读取的字段定义始终以运行时 `/openapi.json` 为准；兼容别名 `/api/approve` 不会出现在 schema 中。

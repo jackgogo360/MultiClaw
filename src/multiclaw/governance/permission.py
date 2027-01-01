@@ -51,6 +51,8 @@ def _has_protected_floor_target(
     for val in _extract_raw_paths(raw_params):
         if _is_protected_floor_path(val, workspace_root):
             return True
+    if tool_name == "browser_type" and raw_params and raw_params.get("secret_ref"):
+        return True
     if tool_name == "shell" and raw_params:
         cmd = str(raw_params.get("command") or "")
         for token in cmd.split():
@@ -130,7 +132,7 @@ def _rule_matches(
                 return False
         return bool(req_exe or prefix or cmd_prefix)
 
-    if tool_name == "web_fetch":
+    if tool_name in {"web_fetch", "browser_open"}:
         url = str(params.get("url") or "").strip()
         hostname = urlsplit(url).hostname or ""
         if not hostname:
@@ -145,6 +147,16 @@ def _rule_matches(
         if not candidates:
             return False
         return any(_match_domain(hostname, candidate) for candidate in candidates)
+
+    if tool_name == "computer_action":
+        allowed_action = pattern.get("action")
+        if isinstance(allowed_action, str) and allowed_action.strip():
+            if params.get("action") != allowed_action.strip():
+                return False
+            allowed_app = pattern.get("app")
+            if isinstance(allowed_app, str) and allowed_app.strip():
+                return params.get("app") == allowed_app.strip()
+            return True
 
     if tool_name in {
         "read_file",
@@ -210,12 +222,22 @@ def build_rule_pattern_from_tool_call(
         prefix = [exe, *argv[1 : min(2, len(argv))]]
         return {"executable": exe, "prefix": prefix}
 
-    if clean_tool == "web_fetch":
+    if clean_tool in {"web_fetch", "browser_open"}:
         url = str(canonical_input.get("url") or "").strip()
         hostname = urlsplit(url).hostname
         if not hostname:
             return None
         return {"domain": hostname.lower()}
+
+    if clean_tool == "computer_action":
+        action = str(canonical_input.get("action") or "").strip()
+        if not action:
+            return None
+        pattern: dict[str, Any] = {"action": action}
+        app = canonical_input.get("app")
+        if isinstance(app, str) and app.strip():
+            pattern["app"] = app.strip().lower()
+        return pattern
 
     if clean_tool in {
         "read_file",

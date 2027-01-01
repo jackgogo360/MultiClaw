@@ -130,7 +130,10 @@ class RuntimeFactory:
         mcp_manager_factory: type[MCPClientManager] = MCPClientManager,
         mcp_tool_registrar: McpToolRegistrar | None = None,
         config_path: str | None = None,
+        computer_session_manager: Any | None = None,
     ) -> None:
+        from multiclaw.computer.session_manager import ComputerSessionManager
+
         self.settings = settings
         self.database = database
         self.workspace_resolver = workspace_resolver
@@ -143,12 +146,20 @@ class RuntimeFactory:
         self._mcp_tool_registrar = mcp_tool_registrar
         self._config_path = config_path
         self._current_create_context: TenantContext | None = None
+        self._current_create_event_router: EventRouter | None = None
+        self.computer_session_manager = (
+            computer_session_manager
+            if computer_session_manager is not None
+            else ComputerSessionManager(settings)
+        )
+        self.last_computer_capability: Any | None = None
 
     async def create(self, context: TenantContext) -> TenantRuntime:
         self._current_create_context = context
         workspace_root = self.workspace_resolver.resolve(context, create=True)
         event_bus = EventBus()
         event_router = EventRouter()
+        self._current_create_event_router = event_router
         sandbox_controller = None
         skill_manager = None
         registry = None
@@ -167,7 +178,11 @@ class RuntimeFactory:
                 skill_manager.discover()
                 await self._attach_evolved_skills(skill_manager, context)
 
-            registry = self._build_registry(workspace_root, event_bus, sandbox_controller)
+            registry = self._build_registry(
+                workspace_root,
+                event_bus,
+                sandbox_controller,
+            )
             mcp_manager = self._build_mcp_manager(
                 workspace_root,
                 event_bus,
@@ -225,6 +240,7 @@ class RuntimeFactory:
             raise
         finally:
             self._current_create_context = None
+            self._current_create_event_router = None
 
         agent.database = self.database
         agent.event_router = event_router
@@ -232,6 +248,7 @@ class RuntimeFactory:
         agent.sandbox_controller = sandbox_controller
         agent.sandbox_readiness = readiness
         agent.workspace_root = workspace_root
+        agent.computer_session_manager = self.computer_session_manager
         runtime = TenantRuntime(
             tenant_id=context.tenant_id,
             runtime_instance_id=str(uuid.uuid4()),
@@ -254,6 +271,7 @@ class RuntimeFactory:
                 planning_service=planning_service,
                 event_router=event_router,
             ),
+            computer_session_manager=self.computer_session_manager,
             last_used_at_ms=self.clock.now_ms(),
             clock=self.clock,
         )
@@ -275,6 +293,7 @@ class RuntimeFactory:
         settings.agent.subagents_enabled = False
         settings.collaboration.enabled = False
         settings.mcp.enabled = False
+        settings.tools.computer_use.enabled = False
         settings.agent.max_tool_rounds = settings.collaboration.max_job_rounds
         settings.runtime.max_run_tokens = min(settings.runtime.max_run_tokens, settings.collaboration.max_job_tokens)
         if max_tokens is not None:
@@ -295,7 +314,8 @@ class RuntimeFactory:
 
         factory = RuntimeFactory(settings=settings, database=self.database,
             workspace_resolver=BoundResolver(), secret_resolver=self.secret_resolver,
-            sandbox_controller_factory=self._sandbox_controller_factory)
+            sandbox_controller_factory=self._sandbox_controller_factory,
+            computer_session_manager=self.computer_session_manager)
         runtime = await factory.create(context)
         from multiclaw.collaboration.permissions import MemberPermissionChecker
         runtime.scheduler.permission_checker = MemberPermissionChecker(
@@ -319,6 +339,7 @@ class RuntimeFactory:
             controller.initialize()
             readiness = controller.finalize_readiness()
             events = controller.drain_startup_events()
+            self.last_computer_capability = self.computer_session_manager.probe_startup()
             result = (readiness, events)
         except BaseException as primary:
             try:
@@ -477,6 +498,12 @@ class RuntimeFactory:
                     "undo_edit",
                     "shell",
                     "code_exec",
+                    "browser_open",
+                    "browser_click",
+                    "browser_type",
+                    "browser_scroll",
+                    "browser_close",
+                    "computer_action",
                 },
                 rule_loader=load_rules,
             ),
@@ -516,6 +543,7 @@ class RuntimeFactory:
         sandbox_controller: SandboxController,
     ) -> ToolRegistry:
         del event_bus
+        event_router = getattr(self, "_current_create_event_router", None)
         registry = ToolRegistry()
         read_builder = ReadFileToolBuilder(workspace_root)
         edit_builder = EditFileToolBuilder(workspace_root)
@@ -572,6 +600,33 @@ class RuntimeFactory:
                     secret_resolver=self.secret_resolver,
                 )
             )
+
+        cu_settings = getattr(getattr(self.settings, "tools", None), "computer_use", None)
+        if getattr(cu_settings, "enabled", False):
+            from multiclaw.tools.browser import build_browser_tools
+            from multiclaw.tools.computer import build_desktop_tools
+
+            for builder in build_browser_tools(
+                session_manager=self.computer_session_manager,
+                workspace_root=workspace_root,
+                default_context=self._current_create_context,
+                event_router=event_router,
+                secret_resolver=self.secret_resolver,
+            ):
+                registry.register(builder)
+
+            has_vision_model = any(
+                "vision" in (tags or [])
+                for tags in (self.settings.llm.capability_tags or {}).values()
+            )
+            if getattr(cu_settings, "desktop_enabled", False) and has_vision_model:
+                for builder in build_desktop_tools(
+                    session_manager=self.computer_session_manager,
+                    workspace_root=workspace_root,
+                    default_context=self._current_create_context,
+                    event_router=event_router,
+                ):
+                    registry.register(builder)
         return registry
 
     async def _load_workflow_counters(self, context: TenantContext):

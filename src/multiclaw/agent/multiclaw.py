@@ -81,7 +81,34 @@ def _build_assistant_tool_calls_msg(
     return msg
 
 
-def _build_tool_result_msg(tool_call_id: str, content: str) -> dict:
+def _extract_image_ref(data: Any) -> dict[str, Any] | None:
+    if not isinstance(data, dict):
+        return None
+    ref = data.get("image_ref")
+    if (
+        isinstance(ref, dict)
+        and ref.get("type") == "image_ref"
+        and isinstance(ref.get("path"), str)
+    ):
+        return dict(ref)
+    return None
+
+
+def _build_tool_result_msg(
+    tool_call_id: str,
+    content: str,
+    *,
+    image_ref: dict[str, Any] | None = None,
+) -> dict:
+    if image_ref is not None:
+        return {
+            "role": "tool",
+            "tool_call_id": tool_call_id,
+            "content": [
+                {"type": "text", "text": content},
+                image_ref,
+            ],
+        }
     return {"role": "tool", "tool_call_id": tool_call_id, "content": content}
 
 
@@ -129,6 +156,16 @@ class MultiClawAgent(ToolCallAgent):
             max_concurrency=settings.tools.parallel_max_concurrency,
             enabled=settings.tools.parallel_read_only_enabled,
         )
+
+    def _effective_system_prompt(self) -> str:
+        prompt = self.settings.agent.system_prompt
+        cu = getattr(getattr(self.settings, "tools", None), "computer_use", None)
+        if getattr(cu, "enabled", False):
+            from multiclaw.computer.models import UNTRUSTED_PAGE_NOTICE
+
+            if UNTRUSTED_PAGE_NOTICE not in prompt:
+                return f"{prompt}\n\n{UNTRUSTED_PAGE_NOTICE}"
+        return prompt
 
     def _evolution(self) -> Any | None:
         return getattr(self, "evolution_tracker", None) or getattr(
@@ -339,16 +376,19 @@ class MultiClawAgent(ToolCallAgent):
     ) -> list[ToolCallOutcome]:
         if not calls:
             return []
+        from multiclaw.computer.models import computer_execution_context
+
         await self.transition(AgentState.ACTING, context=context)
         before_dispatch = None
         if context is not None and context.run_id is not None:
             before_dispatch = lambda: self._raise_if_cancel_requested(context)
-        return await self._require_tool_batch_executor().execute(
-            self._build_tool_call_specs(calls),
-            context=context,
-            run_lease_handle=run_lease_handle,
-            before_dispatch=before_dispatch,
-        )
+        with computer_execution_context(context):
+            return await self._require_tool_batch_executor().execute(
+                self._build_tool_call_specs(calls),
+                context=context,
+                run_lease_handle=run_lease_handle,
+                before_dispatch=before_dispatch,
+            )
 
     async def _raise_if_cancel_requested(self, context: TenantContext) -> None:
         from multiclaw.runtime.inference import current_inference_budget
@@ -391,7 +431,7 @@ class MultiClawAgent(ToolCallAgent):
             "remaining_attempts": request.step.max_attempts - request.step_run.attempt,
         }
         messages: list[dict[str, Any]] = [
-            {"role": "system", "content": self.settings.agent.system_prompt},
+            {"role": "system", "content": self._effective_system_prompt()},
             {
                 "role": "system",
                 "content": (
@@ -500,6 +540,7 @@ class MultiClawAgent(ToolCallAgent):
                         _build_tool_result_msg(
                             outcome.call_id,
                             outcome.observation.content,
+                            image_ref=_extract_image_ref(getattr(outcome.observation, "data", None)),
                         )
                         for outcome in outcomes
                     )
@@ -555,7 +596,7 @@ class MultiClawAgent(ToolCallAgent):
 
             messages = await self._build_context(
                 ContextRequest(
-                    system_prompt=self.settings.agent.system_prompt,
+                    system_prompt=self._effective_system_prompt(),
                     user_input=user_msg,
                     context=context,
                     context_window_limit=self.settings.memory.context_window_limit,
@@ -622,6 +663,7 @@ class MultiClawAgent(ToolCallAgent):
                         _build_tool_result_msg(
                             outcome.call_id,
                             outcome.observation.content,
+                            image_ref=_extract_image_ref(getattr(outcome.observation, "data", None)),
                         )
                     )
                     await self.remember(context, outcome.observation.content, "tool_result")
@@ -853,7 +895,7 @@ class MultiClawAgent(ToolCallAgent):
 
             messages, context_report = await self._build_context_with_report(
                 ContextRequest(
-                    system_prompt=self.settings.agent.system_prompt,
+                    system_prompt=self._effective_system_prompt(),
                     user_input=user_msg,
                     context=context,
                     context_window_limit=self.settings.memory.context_window_limit,
@@ -1003,6 +1045,7 @@ class MultiClawAgent(ToolCallAgent):
                                     _build_tool_result_msg(
                                         outcome.call_id,
                                         outcome.observation.content,
+                                        image_ref=_extract_image_ref(getattr(outcome.observation, "data", None)),
                                     )
                                 )
                                 await self.remember(context, outcome.observation.content, "tool_result")
@@ -1127,7 +1170,7 @@ class MultiClawAgent(ToolCallAgent):
         recovered_tool_result: PersistedToolResult | None = None,
         recovered_tool_input_json: str | None = None,
     ) -> ContinuationOutcome:
-        messages = [{"role": "system", "content": self.settings.agent.system_prompt}]
+        messages = [{"role": "system", "content": self._effective_system_prompt()}]
         chat_entries = list(
             reversed(
                 await self.memory.recent(context, limit=500, entry_type="chat_message")
@@ -1286,6 +1329,7 @@ class MultiClawAgent(ToolCallAgent):
                     _build_tool_result_msg(
                         outcome.call_id,
                         outcome.observation.content,
+                        image_ref=_extract_image_ref(getattr(outcome.observation, "data", None)),
                     )
                 )
                 await self.remember(context, outcome.observation.content, "tool_result")
